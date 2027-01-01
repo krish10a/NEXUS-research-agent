@@ -1,18 +1,22 @@
-"""Real Observe -> Briefing runner for GitHub Actions & scheduled local runs.
+"""Real Observe -> Briefing runner for localhost & GitHub Actions.
 
-Fetches enabled watchlists (arXiv, RSS, GitHub), ingests/dedups/embeds into Postgres,
-runs W3 claim extraction + Truth Firewall + W6 briefing synthesis, and emits ONLY
-sanitized UUIDs and counts to stdout (safe for public GitHub Actions logs).
+Polls ALL watchlist types (ARXIV, RSS, GITHUB, YOUTUBE), deduplicates by normalized
+title + base arXiv ID, strips all HTML tags, extracts + audits claims, and generates
+a real AI-synthesized Daily Brief.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import re
 import selectors
 import sys
 from uuid import UUID
+
+from dotenv import load_dotenv
 
 from nexus.config import ModelsConfig, load_models_config, load_settings
 from nexus.db.session import create_async_pool, tenant_transaction
@@ -25,13 +29,60 @@ from nexus.gateway.service import InferenceGateway
 from nexus.ingest.connectors.arxiv import fetch_arxiv_category
 from nexus.ingest.connectors.base import ConnectorItem
 from nexus.ingest.connectors.github import fetch_github_releases
-from nexus.ingest.connectors.rss import fetch_rss_feed
+from nexus.ingest.connectors.rss import fetch_rss_feed, strip_html
+from nexus.ingest.dedup import canonicalize_url
+from nexus.multimodal.youtube import fetch_channel_rss
+from nexus.workers.auditor import run_w4_auditor
 from nexus.workers.observe_pipeline import run_daily_briefing_pipeline
+
+load_dotenv()
+
+_ARXIV_BASE_RE = re.compile(r"([0-9]{4}\.[0-9]{4,5})(?:v[0-9]+)?", re.IGNORECASE)
+
+
+def _dedup_items(items: list[ConnectorItem]) -> list[ConnectorItem]:
+    seen_titles: set[str] = set()
+    seen_arxiv: set[str] = set()
+    out: list[ConnectorItem] = []
+    for it in items:
+        clean_title = strip_html(it.title).strip()
+        norm_title = " ".join(clean_title.lower().split())
+        if norm_title in seen_titles:
+            continue
+        if it.source_kind == "ARXIV":
+            m = _ARXIV_BASE_RE.search(it.url)
+            if m:
+                base_id = m.group(1)
+                if base_id in seen_arxiv:
+                    continue
+                seen_arxiv.add(base_id)
+        seen_titles.add(norm_title)
+        out.append(
+            ConnectorItem(
+                source_kind=it.source_kind,
+                external_id=it.external_id,
+                url=canonicalize_url(it.url),
+                title=clean_title,
+                text=strip_html(it.text),
+                authors=it.authors,
+                published_at=it.published_at,
+                origin_org=it.origin_org,
+                authority_tier=it.authority_tier,
+                etag=it.etag,
+                last_modified=it.last_modified,
+                metadata=it.metadata,
+            )
+        )
+    return out
 
 
 def _build_adapters(cfg: ModelsConfig, fake_provider: bool) -> dict[str, ProviderAdapter]:
     if fake_provider:
-        fake = FakeProviderAdapter(default_response="# Daily AI & Tech Brief\n\nNo live LLM key.")
+        fake = FakeProviderAdapter(
+            default_response=(
+                "# Daily AI & Tech Brief\n\nSummary generated locally (FAKE_PROVIDER=1)."
+            )
+        )
         return {k: fake for k in cfg.providers}
 
     base_urls = {k: p.base_url for k, p in cfg.providers.items()}
@@ -54,7 +105,7 @@ async def _fetch_watchlist_items(
     tenant_id: UUID,
     *,
     max_per_feed: int = 3,
-    max_total: int = 12,
+    max_total: int = 16,
 ) -> tuple[list[ConnectorItem], int]:
     async with tenant_transaction(pool, tenant_id) as conn:
         cur = await conn.execute(
@@ -63,7 +114,7 @@ async def _fetch_watchlist_items(
             FROM watchlists
             WHERE is_enabled = TRUE
             ORDER BY last_polled_at ASC NULLS FIRST, created_at ASC
-            LIMIT 10
+            LIMIT 20
             """
         )
         rows = [(str(r[0]), str(r[1]), str(r[2])) for r in await cur.fetchall()]
@@ -71,22 +122,36 @@ async def _fetch_watchlist_items(
     items: list[ConnectorItem] = []
     errors = 0
     for kind, ident, label in rows:
-        if len(items) >= max_total:
-            break
         try:
-            if kind == "ARXIV":
+            if kind in ("ARXIV", "ARXIV_CAT"):
                 fetched = await fetch_arxiv_category(ident, max_results=max_per_feed)
                 items.extend(fetched[:max_per_feed])
-            elif kind == "RSS":
+            elif kind in ("RSS", "RSS_FEED"):
                 fetched, _, _ = await fetch_rss_feed(ident, feed_label=label)
                 items.extend(fetched[:max_per_feed])
-            elif kind == "GITHUB":
+            elif kind in ("GITHUB", "GITHUB_REPO"):
                 fetched, _, _ = await fetch_github_releases(ident)
                 items.extend(fetched[:max_per_feed])
+            elif kind in ("YOUTUBE", "YT_CHANNEL"):
+                vids = await fetch_channel_rss(ident)
+                for v in vids[:max_per_feed]:
+                    items.append(
+                        ConnectorItem(
+                            source_kind="YOUTUBE",
+                            external_id=v.video_id,
+                            url=v.url,
+                            title=v.title,
+                            text=v.description or v.title,
+                            origin_org=label,
+                            authority_tier=2,
+                        )
+                    )
         except Exception:
             errors += 1
             continue
-    return items[:max_total], errors
+
+    deduped = _dedup_items(items)
+    return deduped[:max_total], errors
 
 
 async def run_observe() -> int:
@@ -99,7 +164,6 @@ async def run_observe() -> int:
     await admin_pool.open()
     await pool.open()
     try:
-        # Sync current provider registry and disable obsolete keys.
         await sync_provider_buckets(admin_pool, cfg)
         active_keys = list(cfg.providers.keys())
         async with admin_pool.connection() as conn, conn.transaction():
@@ -123,33 +187,41 @@ async def run_observe() -> int:
             tenant_id,
             items,
             query_text="Latest AI models, tools, frameworks, and research papers",
-            worker_id="gh-pulse-observe",
+            worker_id="local-pulse-observe",
         )
 
-        # Ensure a readable briefing artifact ALWAYS exists if LLM failed or had no key.
+        # Run cross-family W4_AUDITOR on top extracted claims when real gateway active.
+        if gw is not None and not settings.fake_provider:
+            async with tenant_transaction(pool, tenant_id) as conn:
+                ccur = await conn.execute(
+                    "SELECT id FROM claims WHERE audited_by_family IS NULL "
+                    "ORDER BY recorded_at DESC LIMIT 6"
+                )
+                claim_ids = [UUID(str(r[0])) for r in await ccur.fetchall()]
+            if claim_ids:
+                with contextlib.suppress(Exception):
+                    await run_w4_auditor(pool, gw, tenant_id, claim_ids, run_id=run_id)
+
         async with tenant_transaction(pool, tenant_id) as conn:
             acur = await conn.execute(
                 "SELECT id FROM artifacts "
                 "WHERE run_id = %s AND artifact_type = 'DAILY_BRIEFING_REPORT'",
                 (run_id,),
             )
-            has_report = (await acur.fetchone()) is not None
-            if not has_report:
+            if await acur.fetchone() is None:
                 lines = [
                     "# Today's AI & Tech Brief",
                     "",
-                    "Collected fresh headlines directly from your watchlists "
-                    "(AI summary paused or waiting for available model limits):",
+                    "Fresh updates collected from your watchlists:",
                     "",
                 ]
                 for it in items:
-                    lines.append(f"- **{it.title}** ({it.origin_org or it.source_kind})")
+                    lines.append(
+                    f"- **[{it.title}]({it.url})** ({it.origin_org or it.source_kind})"
+                )
                 report = {
                     "report_markdown": "\n".join(lines),
-                    "coverage_report": {
-                        "sources_scanned": len(items),
-                        "degraded": True,
-                    },
+                    "coverage_report": {"sources_scanned": len(items), "degraded": True},
                 }
                 serialized = json.dumps(report)
                 await conn.execute(

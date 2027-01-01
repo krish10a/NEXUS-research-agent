@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
@@ -12,10 +14,19 @@ import trafilatura
 from nexus.ingest.connectors.base import ConnectorItem
 from nexus.ingest.http_safe import safe_fetch
 
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def strip_html(raw: str) -> str:
+    """Strip HTML tags and decode HTML entities cleanly."""
+    unescaped = html.unescape(raw)
+    no_tags = _HTML_TAG_RE.sub(" ", unescaped)
+    return " ".join(no_tags.split())
+
 
 def _extract_article_text(url: str, fallback_html: str) -> str:
     extracted = trafilatura.extract(fallback_html, include_tables=True, url=url)
-    return (extracted or fallback_html).strip()
+    return strip_html(extracted or fallback_html)
 
 
 def parse_rss_feed(
@@ -40,7 +51,7 @@ def parse_rss_feed(
                 published_at = parsedate_to_datetime(str(entry["published"])).astimezone(UTC)
             except (TypeError, ValueError):
                 published_at = None
-        text = _extract_article_text(link, summary) if "<" in summary else summary
+        text = _extract_article_text(link, summary) if "<" in summary else strip_html(summary)
         items.append(
             ConnectorItem(
                 source_kind="RSS",

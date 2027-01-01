@@ -128,6 +128,7 @@ class GatewayRequest(StrictModel):
     est_tokens: int = Field(default=512, ge=0)
     est_media_sec: int = Field(default=0, ge=0)
     media_url: str | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1, le=12000)
     is_retry: bool = False
 
 

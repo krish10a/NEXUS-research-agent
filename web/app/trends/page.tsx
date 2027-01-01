@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { ActiveTabPill, MotionCard } from "@/components/MotionPrimitives";
 import { nexusFetch } from "@/lib/api";
 
 interface TrendsResponse {
@@ -107,13 +108,15 @@ export default function TrendsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Trends</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="font-[family-name:var(--font-jakarta)] text-[24px] font-semibold tracking-[-0.02em] text-[#F1F5F9]">
+          Trends
+        </h1>
+        <p className="text-[14px] text-[#94A3B8]">
           What&apos;s rising, predictions &amp; benchmarks.
         </p>
       </div>
 
-      <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-1">
+      <div className="inline-flex rounded-[10px] border border-[#1F2636] bg-[#121621]/85 backdrop-blur-sm p-1">
         {(
           [
             { id: "RISING", label: "What's Rising" },
@@ -125,10 +128,11 @@ export default function TrendsPage() {
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
-              tab === t.id ? "bg-sky-500 text-slate-950" : "text-slate-300 hover:text-white"
+            className={`relative z-0 rounded-[8px] px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
+              tab === t.id ? "text-[#001E2C]" : "text-[#94A3B8] hover:text-[#F1F5F9]"
             }`}
           >
+            {tab === t.id && <ActiveTabPill layoutId="trends-active-tab" />}
             {t.label}
           </button>
         ))}
@@ -137,53 +141,56 @@ export default function TrendsPage() {
       {tab === "RISING" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {trendsQ.data?.signals?.length ? (
-            trendsQ.data.signals.slice(0, 8).map((s) => (
-              <div
+            trendsQ.data.signals.slice(0, 8).map((s, idx) => (
+              <MotionCard
                 key={s.id}
-                className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-3"
+                delay={Math.min(idx * 0.03, 0.2)}
+                className="rounded-[12px] border border-[#1F2636] bg-[#121621]/85 backdrop-blur-sm p-5 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium text-white text-sm">{s.topic_key}</span>
-                  <div className="flex gap-1 text-[10px]">
+                  <span className="font-[family-name:var(--font-jakarta)] font-semibold text-[#F1F5F9] text-[15px]">
+                    {s.topic_key}
+                  </span>
+                  <div className="flex gap-1.5 text-[10px] font-medium">
                     {s.hype_dominated && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-300">
+                      <span className="rounded-full bg-[#472A00] px-2 py-0.5 text-[#FFDDB8]">
                         Mostly Hype
                       </span>
                     )}
                     {s.cusum_alert && (
-                      <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-sky-300">
+                      <span className="rounded-full bg-[#00354A] px-2 py-0.5 text-[#C4E7FF]">
                         Sudden Spike
                       </span>
                     )}
                     {s.insufficient_baseline && (
-                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">
-                        Gathering Data (&lt;8 wks)
+                      <span className="rounded-full bg-[#171D2B] px-2 py-0.5 text-[#94A3B8]">
+                        &lt;8 wks data
                       </span>
                     )}
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="rounded bg-slate-950/60 p-2">
-                    <div className="text-amber-300/80">Online Buzz</div>
-                    <div className="text-white font-semibold">{s.attention_score}</div>
-                  </div>
-                  <div className="rounded bg-slate-950/60 p-2">
-                    <div className="text-sky-300/80">Research Papers</div>
-                    <div className="text-white font-semibold">{s.research_score}</div>
-                  </div>
-                  <div className="rounded bg-slate-950/60 p-2">
-                    <div className="text-indigo-300/80">Developer Activity</div>
-                    <div className="text-white font-semibold">{s.dev_adoption_score}</div>
-                  </div>
-                  <div className="rounded bg-slate-950/60 p-2">
-                    <div className="text-emerald-300/80">Real-World Use</div>
-                    <div className="text-white font-semibold">{s.prod_adoption_score}</div>
-                  </div>
+                <div className="grid grid-cols-2 gap-2 text-[12px]">
+                  {[
+                    { label: "Online Buzz", val: s.attention_score, color: "text-[#F59E0B]" },
+                    { label: "Research Papers", val: s.research_score, color: "text-[#38BDF8]" },
+                    { label: "Developer Activity", val: s.dev_adoption_score, color: "text-indigo-300" },
+                    { label: "Real-World Use", val: s.prod_adoption_score, color: "text-[#10B981]" },
+                  ].map((ch) => (
+                    <div
+                      key={ch.label}
+                      className="rounded-[8px] border border-[#1F2636] bg-[#0D1017] p-2.5"
+                    >
+                      <div className={`${ch.color} text-[11px]`}>{ch.label}</div>
+                      <div className="font-[family-name:var(--font-jetbrains)] text-[#F1F5F9] font-semibold mt-0.5">
+                        {ch.val}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              </MotionCard>
             ))
           ) : (
-            <div className="col-span-full rounded-xl border border-slate-800 bg-slate-900/40 p-6 text-sm text-slate-400">
+            <div className="col-span-full rounded-[12px] border border-[#1F2636] bg-[#121621] p-6 text-[14px] text-[#94A3B8]">
               Still gathering data. Check back after more updates.
             </div>
           )}
@@ -191,23 +198,23 @@ export default function TrendsPage() {
       )}
 
       {tab === "PREDICTIONS" && (
-        <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5 space-y-4">
-          <div className="text-xs text-slate-400">
+        <section className="rounded-[12px] border border-[#1F2636] bg-[#121621] p-5 space-y-4">
+          <div className="font-[family-name:var(--font-jetbrains)] text-[12px] text-[#94A3B8]">
             {cal?.calibration_ready && cal.aggregate_brier !== null
-              ? `Accuracy score: ${cal.aggregate_brier.toFixed(4)} (lower is better)`
-              : `Score appears after 25 resolved predictions (${cal?.resolved_count ?? 0}/25).`}
+              ? `Brier accuracy: ${cal.aggregate_brier.toFixed(4)} (lower is better)`
+              : `Calibration score activates at 25 resolved predictions (${cal?.resolved_count ?? 0}/25).`}
           </div>
           <div className="flex flex-wrap gap-2">
             <input
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Write a clear yes/no prediction..."
-              className="flex-1 min-w-60 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+              className="flex-1 min-w-60 rounded-[10px] border border-[#1F2636] bg-[#0D1017] px-3 py-2 text-[13px] text-[#F1F5F9]"
             />
             <select
               value={prob}
               onChange={(e) => setProb(Number(e.target.value))}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+              className="rounded-[10px] border border-[#1F2636] bg-[#0D1017] px-2.5 py-2 text-[13px] text-[#F1F5F9]"
             >
               {PROB_BANDS.map((b) => (
                 <option key={b} value={b}>
@@ -219,22 +226,22 @@ export default function TrendsPage() {
               type="date"
               value={resDate}
               onChange={(e) => setResDate(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+              className="rounded-[10px] border border-[#1F2636] bg-[#0D1017] px-2.5 py-2 text-[13px] text-[#F1F5F9]"
             />
             <button
               type="button"
               onClick={submitForecast}
-              className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-sky-400"
+              className="rounded-[10px] bg-[#38BDF8] px-4 py-2 text-[13px] font-semibold text-[#001E2C] hover:bg-[#5ecbff]"
             >
               Save
             </button>
           </div>
-          <div className="divide-y divide-slate-800/80 text-xs">
+          <div className="divide-y divide-[#1F2636] text-[13px]">
             {forecastsQ.data?.forecasts?.map((f) => (
-              <div key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <div key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
-                  <div className="text-slate-200">{f.question_text}</div>
-                  <div className="text-slate-500">
+                  <div className="text-[#F1F5F9]">{f.question_text}</div>
+                  <div className="font-[family-name:var(--font-jetbrains)] text-[11px] text-[#94A3B8]">
                     {Math.round(f.p_forecast * 100)}% chance · Due {f.resolution_date}
                   </div>
                 </div>
@@ -243,20 +250,20 @@ export default function TrendsPage() {
                     <button
                       type="button"
                       onClick={() => resolveForecast(f.id, 1)}
-                      className="rounded bg-emerald-500/20 px-2 py-1 text-emerald-300"
+                      className="rounded-full bg-[#063225] px-3 py-1 text-[12px] text-[#A7F3D0]"
                     >
                       Yes
                     </button>
                     <button
                       type="button"
                       onClick={() => resolveForecast(f.id, 0)}
-                      className="rounded bg-rose-500/20 px-2 py-1 text-rose-300"
+                      className="rounded-full bg-[#410002] px-3 py-1 text-[12px] text-[#FF5449]"
                     >
                       No
                     </button>
                   </div>
                 ) : (
-                  <span className="text-slate-400">{f.outcome === 1 ? "Yes" : "No"}</span>
+                  <span className="text-[#94A3B8]">{f.outcome === 1 ? "Yes" : "No"}</span>
                 )}
               </div>
             ))}
@@ -266,12 +273,12 @@ export default function TrendsPage() {
 
       {tab === "BENCHMARKS" && (
         <section className="space-y-4">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               disabled={runningTpl !== null}
               onClick={() => runTemplate("embedding_recall")}
-              className="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="rounded-[10px] bg-[#38BDF8] px-3.5 py-2 text-[12px] font-semibold text-[#001E2C] hover:bg-[#5ecbff] disabled:opacity-50"
             >
               {runningTpl === "embedding_recall" ? "Running..." : "Run Search Accuracy Test"}
             </button>
@@ -279,43 +286,80 @@ export default function TrendsPage() {
               type="button"
               disabled={runningTpl !== null}
               onClick={() => runTemplate("repo_velocity")}
-              className="rounded-lg bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-400 disabled:opacity-50"
+              className="rounded-[10px] border border-[#1F2636] bg-[#121621] px-3.5 py-2 text-[12px] font-medium text-[#F1F5F9] hover:bg-[#171D2B] disabled:opacity-50"
             >
               {runningTpl === "repo_velocity" ? "Running..." : "Run Repo Activity Test"}
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {expQ.data?.experiments?.map((ex) => {
-              const ys = ex.chart_spec?.data?.[0]?.y ?? [];
+              const series = ex.chart_spec?.data?.[0] as
+                | { x?: string[]; y?: number[]; name?: string }
+                | undefined;
+              const xs = series?.x ?? [];
+              const ys = series?.y ?? [];
               const maxY = Math.max(0.01, ...ys);
+              const isRecall = ex.template_name === "embedding_recall";
               return (
                 <div
                   key={ex.id}
-                  className="rounded-xl border border-slate-800 bg-slate-900/50 p-4 space-y-2 text-xs"
+                  className="rounded-[12px] border border-[#1F2636] bg-[#121621] p-5 space-y-3 text-xs"
                 >
-                  <div className="flex justify-between">
-                    <span className="text-slate-200 font-medium">
-                      {ex.template_name === "embedding_recall"
-                        ? "Search Accuracy Test"
-                        : "Repo Activity Test"}
+                  <div className="flex justify-between items-start gap-2">
+                    <div>
+                      <div className="font-[family-name:var(--font-jakarta)] text-[#F1F5F9] font-semibold text-[15px]">
+                        {isRecall ? "Search Accuracy Test" : "Repo Activity Test"}
+                      </div>
+                      <div className="text-[12px] text-[#94A3B8]">
+                        {isRecall
+                          ? "Compares hybrid search accuracy against keyword-only lookup."
+                          : "Tracks weekly commit momentum and trend slope."}
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-[#063225] px-2.5 py-0.5 text-[10px] font-medium text-[#A7F3D0]">
+                      Done
                     </span>
-                    <span className="text-emerald-300">Done</span>
                   </div>
                   {ys.length > 0 && (
-                    <svg viewBox="0 0 240 60" className="w-full h-16">
+                    <svg viewBox="0 0 320 120" className="w-full h-32">
+                      <line x1="28" y1="15" x2="28" y2="95" stroke="#1F2636" strokeWidth="1" />
+                      <line x1="28" y1="95" x2="310" y2="95" stroke="#1F2636" strokeWidth="1" />
+                      <text x="4" y="20" fill="#94A3B8" fontSize="9">
+                        {maxY.toFixed(1)}
+                      </text>
+                      <text x="12" y="95" fill="#94A3B8" fontSize="9">
+                        0
+                      </text>
                       {ys.map((v, i) => {
-                        const bw = Math.max(8, 220 / ys.length - 4);
-                        const bh = (v / maxY) * 50;
+                        const slot = 270 / ys.length;
+                        const bw = Math.max(10, slot - 8);
+                        const bh = (v / maxY) * 72;
+                        const x = 36 + i * slot;
+                        const y = 95 - bh;
                         return (
-                          <rect
-                            key={i}
-                            x={10 + i * (bw + 4)}
-                            y={56 - bh}
-                            width={bw}
-                            height={bh}
-                            rx={2}
-                            fill="#38bdf8"
-                          />
+                          <g key={i}>
+                            <rect x={x} y={y} width={bw} height={bh} rx={4} fill="#38BDF8">
+                              <title>{`${xs[i] ?? i + 1}: ${v}`}</title>
+                            </rect>
+                            <text
+                              x={x + bw / 2}
+                              y={y - 4}
+                              textAnchor="middle"
+                              fill="#F1F5F9"
+                              fontSize="9"
+                            >
+                              {v.toFixed(v < 2 ? 2 : 0)}
+                            </text>
+                            <text
+                              x={x + bw / 2}
+                              y="110"
+                              textAnchor="middle"
+                              fill="#94A3B8"
+                              fontSize="9"
+                            >
+                              {xs[i] ?? `#${i + 1}`}
+                            </text>
+                          </g>
                         );
                       })}
                     </svg>

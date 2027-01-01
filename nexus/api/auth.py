@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import Cookie, Header, HTTPException, status
+from fastapi import Cookie, Header, HTTPException, Request, status
 
 SESSION_COOKIE_NAME = "nexus_session"
 CSRF_COOKIE_NAME = "nexus_oauth_state"
@@ -128,12 +128,21 @@ def _load_api_key_map() -> dict[str, UUID]:
     return key_map
 
 
+def is_local_dev_mode() -> bool:
+    """Return True when GitHub OAuth is unconfigured and running on localhost."""
+    if is_github_oauth_configured():
+        return False
+    return os.getenv("NEXUS_LOCAL_DEV", "1").strip() == "1"
+
+
 def resolve_optional_auth(
     x_nexus_key: str | None,
     authorization: str | None,
     nexus_session: str | None,
+    *,
+    host: str | None = None,
 ) -> AuthContext | None:
-    """Resolve AuthContext from signed session cookie OR API key header, else None."""
+    """Resolve AuthContext from signed session cookie, API key, or local dev mode."""
     token: str | None = x_nexus_key
     if not token and authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
@@ -159,16 +168,31 @@ def resolve_optional_auth(
                 auth_mode="github_oauth",
                 login=login,
             )
+
+    # Localhost dev fallback: only when GitHub OAuth is NOT configured and request is local.
+    if host and host.split(":", 1)[0].lower() in ("localhost", "127.0.0.1") and is_local_dev_mode():
+        default_tenant = os.getenv(
+            "NEXUS_DEFAULT_TENANT_ID",
+            "00000000-0000-0000-0000-000000000001",
+        )
+        return AuthContext(
+            tenant_id=UUID(default_tenant),
+            token_label="local-dev",
+            auth_mode="local_dev",
+            login="local-dev",
+        )
     return None
 
 
 def require_auth(
+    request: Request,
     x_nexus_key: str | None = Header(default=None, alias="X-NEXUS-KEY"),
     authorization: str | None = Header(default=None, alias="Authorization"),
     nexus_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
 ) -> AuthContext:
-    """Validate API key or signed GitHub OAuth cookie; never trust client tenant_id."""
-    ctx = resolve_optional_auth(x_nexus_key, authorization, nexus_session)
+    """Validate API key, signed GitHub OAuth cookie, or localhost dev mode."""
+    host = request.headers.get("host")
+    ctx = resolve_optional_auth(x_nexus_key, authorization, nexus_session, host=host)
     if ctx is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

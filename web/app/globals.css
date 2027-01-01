@@ -1,11 +1,63 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-canvas: #090b10;
+  --color-on-canvas: #f1f5f9;
+  --color-sidebar: #0d1017;
+  --color-on-sidebar: #f1f5f9;
+  --color-surface: #121621;
+  --color-on-surface: #f1f5f9;
+  --color-surface-hover: #171d2b;
+  --color-on-surface-muted: #94a3b8;
+  --color-border: #1f2636;
+  --color-primary: #38bdf8;
+  --color-on-primary: #001e2c;
+  --color-primary-container: #00354a;
+  --color-on-primary-container: #c4e7ff;
+  --color-success: #10b981;
+  --color-success-container: #063225;
+  --color-on-success-container: #a7f3d0;
+  --color-warning: #f59e0b;
+  --color-warning-container: #472a00;
+  --color-on-warning-container: #ffddb8;
+  --color-error: #ff5449;
+  --font-display: var(--font-jakarta), "Plus Jakarta Sans", sans-serif;
+  --font-sans: var(--font-inter), "Inter", sans-serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", monospace;
+}
+
 :root {
   color-scheme: dark;
+  --font-jakarta: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-inter: "Inter", system-ui, sans-serif;
+  --font-jetbrains: "JetBrains Mono", ui-monospace, monospace;
+  --canvas: #090b10;
+  --sidebar: #0d1017;
+  --surface: #121621;
+  --surface-hover: #171d2b;
+  --border: #1f2636;
+  --primary: #38bdf8;
+  --text-primary: #f1f5f9;
+  --text-muted: #94a3b8;
 }
 
 body {
-  background-color: #090d14;
-  color: #e2e8f0;
+  background-color: var(--canvas);
+  color: var(--text-primary);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #1f2636;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2d374e;
 }

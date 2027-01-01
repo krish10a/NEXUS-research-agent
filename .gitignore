@@ -11,7 +11,13 @@ venv/
 # Env / secrets
 .env
 .env.local
-.env.*.local
+.env.*
+!.env.example
+
+# Backups / keys
+*.dump
+*.age
+*.key
 
 # Test / lint caches
 .pytest_cache/
@@ -32,9 +38,15 @@ htmlcov/
 # Frontend / Node
 node_modules/
 .next/
+.next-build/
+web/.next-build/
+stitch_nexus_ai_research_workstation/
 
 # IDE / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+
+.vercel
+.env*

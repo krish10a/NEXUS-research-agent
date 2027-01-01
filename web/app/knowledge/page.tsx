@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { MotionCard } from "@/components/MotionPrimitives";
 import { nexusFetch } from "@/lib/api";
 import { labelTrust } from "@/lib/labels";
 
@@ -12,27 +13,23 @@ interface ClaimsResponse {
     statement: string;
     epistemic_status: string;
     indep_cluster_count: number;
-    subject_entity_id: string | null;
   }>;
-}
-
-interface GraphResponse {
-  nodes: Array<{ id: string; name: string }>;
-  edges: Array<{ id: string; source: string; target: string }>;
 }
 
 const FILTERS = [
   { value: "", label: "All" },
-  { value: "INDEPENDENTLY_CORROBORATED", label: "Confirmed (2+ Sources)" },
-  { value: "REPRODUCED_EMPIRICALLY", label: "Tested & Verified" },
-  { value: "DISPUTED", label: "Conflicting Reports" },
+  { value: "INDEPENDENTLY_CORROBORATED", label: "Confirmed" },
+  { value: "DISPUTED", label: "Conflicting" },
   { value: "SOURCE_ATTRIBUTED", label: "Single Source" },
 ];
 
+const PAGE_SIZE = 15;
+
 export default function LibraryPage() {
   const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [asOfDate, setAsOfDate] = useState("");
-  const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
 
   const params = new URLSearchParams();
   if (statusFilter) params.set("status", statusFilter);
@@ -43,123 +40,120 @@ export default function LibraryPage() {
     queryFn: () => nexusFetch<ClaimsResponse>(`/api/v1/claims?${params.toString()}`),
   });
 
-  const graphQuery = useQuery({
-    queryKey: ["graph", selectedEntityId],
-    queryFn: () =>
-      nexusFetch<GraphResponse>(`/api/v1/graph/neighbors?entity_id=${selectedEntityId}&depth=2`),
-    enabled: Boolean(selectedEntityId),
-  });
-
-  const claims = claimsQuery.data?.claims ?? [];
+  const filtered = (claimsQuery.data?.claims ?? []).filter((c) =>
+    search.trim() ? c.statement.toLowerCase().includes(search.toLowerCase()) : true
+  );
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-white">Library</h1>
-        <p className="text-sm text-slate-400">Verified facts &amp; history.</p>
+        <h1 className="font-[family-name:var(--font-jakarta)] text-[24px] font-semibold tracking-[-0.02em] text-[#F1F5F9]">
+          Library
+        </h1>
+        <p className="text-[14px] text-[#94A3B8]">Verified facts, citations &amp; history.</p>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+          placeholder="Search saved facts..."
+          className="flex-1 min-w-48 rounded-[10px] border border-[#1F2636] bg-[#121621] px-3.5 py-2 text-[13px] text-[#F1F5F9] placeholder:text-[#94A3B8]/70 focus:border-[#38BDF8] focus:outline-none"
+        />
         <div className="flex flex-wrap gap-1.5">
           {FILTERS.map((f) => (
             <button
               key={f.value}
               type="button"
-              onClick={() => setStatusFilter(f.value)}
-              className={`rounded-full px-3 py-1 text-xs transition ${
+              onClick={() => {
+                setStatusFilter(f.value);
+                setPage(1);
+              }}
+              className={`rounded-full px-3.5 py-1.5 text-[12px] font-medium transition-colors ${
                 statusFilter === f.value
-                  ? "bg-sky-500 text-slate-950 font-medium"
-                  : "border border-slate-700 bg-slate-900 text-slate-300 hover:text-white"
+                  ? "bg-[#38BDF8] text-[#001E2C]"
+                  : "border border-[#1F2636] bg-[#121621] text-[#94A3B8] hover:text-[#F1F5F9]"
               }`}
             >
               {f.label}
             </button>
           ))}
         </div>
-
-        <label className="flex items-center gap-2 text-xs text-slate-400">
+        <label className="flex items-center gap-2 text-[12px] text-[#94A3B8]">
           <span>Time Machine</span>
           <input
             type="date"
             value={asOfDate}
             onChange={(e) => setAsOfDate(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-200"
+            className="rounded-[10px] border border-[#1F2636] bg-[#121621] px-2.5 py-1.5 text-[#F1F5F9]"
           />
         </label>
       </div>
 
-      <div className="space-y-2">
-        {claims.length ? (
-          claims.map((c) => (
-            <div
+      <div className="space-y-2.5">
+        {pageItems.length ? (
+          pageItems.map((c, idx) => (
+            <MotionCard
               key={c.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4 text-sm"
+              delay={Math.min(idx * 0.025, 0.2)}
+              className="rounded-[12px] border border-[#1F2636] bg-[#121621]/85 backdrop-blur-sm p-4 space-y-2 hover:bg-[#171D2B] transition-colors"
             >
-              <div className="space-y-1 max-w-2xl">
-                <span className="inline-block rounded bg-slate-800 px-2 py-0.5 text-[11px] text-sky-300">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    c.epistemic_status === "DISPUTED"
+                      ? "bg-[#472A00] text-[#FFDDB8]"
+                      : c.epistemic_status === "INDEPENDENTLY_CORROBORATED"
+                        ? "bg-[#063225] text-[#A7F3D0]"
+                        : "bg-[#00354A] text-[#C4E7FF]"
+                  }`}
+                >
                   {labelTrust(c.epistemic_status)}
                 </span>
-                <p className="text-slate-200">{c.statement}</p>
+                <span className="font-[family-name:var(--font-jetbrains)] text-[11px] text-[#94A3B8]">
+                  {c.indep_cluster_count} cluster{c.indep_cluster_count === 1 ? "" : "s"}
+                </span>
               </div>
-              {c.subject_entity_id && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedEntityId(
-                      selectedEntityId === c.subject_entity_id ? null : c.subject_entity_id
-                    )
-                  }
-                  className="text-xs text-sky-400 hover:underline"
-                >
-                  {selectedEntityId === c.subject_entity_id ? "Hide Connections" : "Show Connections"}
-                </button>
-              )}
-            </div>
+              <p className="text-[14px] leading-relaxed text-[#F1F5F9]">{c.statement}</p>
+            </MotionCard>
           ))
         ) : (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-6 text-sm text-slate-400">
-            No facts saved yet.
+          <div className="rounded-[12px] border border-[#1F2636] bg-[#121621] p-6 text-[14px] text-[#94A3B8]">
+            No matching facts saved yet.
           </div>
         )}
       </div>
 
-      {graphQuery.data && selectedEntityId && (
-        <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-          <h2 className="text-sm font-semibold text-slate-200 mb-3">Connected Topics</h2>
-          <svg viewBox="0 0 600 200" className="w-full h-48 rounded-lg bg-slate-950/70">
-            {graphQuery.data.edges.map((e, i) => {
-              const sIdx = graphQuery.data.nodes.findIndex((n) => n.id === e.source);
-              const tIdx = graphQuery.data.nodes.findIndex((n) => n.id === e.target);
-              const sx = 80 + ((sIdx * 130) % 440);
-              const sy = 55 + ((sIdx * 50) % 100);
-              const tx = 80 + ((tIdx * 130) % 440);
-              const ty = 55 + ((tIdx * 50) % 100);
-              return (
-                <line
-                  key={e.id || i}
-                  x1={sx}
-                  y1={sy}
-                  x2={tx}
-                  y2={ty}
-                  stroke="#38bdf8"
-                  strokeOpacity="0.4"
-                />
-              );
-            })}
-            {graphQuery.data.nodes.map((n, i) => {
-              const x = 80 + ((i * 130) % 440);
-              const y = 55 + ((i * 50) % 100);
-              return (
-                <g key={n.id}>
-                  <circle cx={x} cy={y} r="9" fill="#0ea5e9" />
-                  <text x={x + 13} y={y + 4} fill="#e2e8f0" fontSize="11">
-                    {n.name.slice(0, 20)}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </section>
+      {filtered.length > PAGE_SIZE && (
+        <div className="flex items-center justify-between text-[12px] text-[#94A3B8]">
+          <span>
+            Page {safePage} of {totalPages} ({filtered.length} facts)
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded-[8px] border border-[#1F2636] bg-[#121621] px-3 py-1 disabled:opacity-40"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="rounded-[8px] border border-[#1F2636] bg-[#121621] px-3 py-1 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

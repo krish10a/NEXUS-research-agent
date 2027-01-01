@@ -80,8 +80,14 @@ async def reserve_quota(
     async with pool.connection() as conn, conn.transaction():
         cur = await conn.execute(
             "SELECT granted, retry_after_sec, reason "
-            "FROM reserve_provider_quota(%s, %s, %s, %s, %s)",
-            (provider_key, lane, int(est_tokens), int(est_media_sec), bool(is_retry)),
+            "FROM reserve_provider_quota(%s::text, %s::text, %s::int, %s::int, %s::boolean)",
+            (
+                str(provider_key),
+                str(lane),
+                int(est_tokens),
+                int(est_media_sec),
+                bool(is_retry),
+            ),
         )
         row = await cur.fetchone()
         assert row is not None
@@ -100,10 +106,11 @@ async def reconcile_quota(
     cooldown_sec: float | None = None,
 ) -> None:
     """Execute Phase-2 quota reconciliation after external HTTP call completes."""
+    cd_val: float | None = float(cooldown_sec) if cooldown_sec is not None else None
     async with pool.connection() as conn, conn.transaction():
         await conn.execute(
-            "SELECT reconcile_provider_quota(%s, %s, %s, %s)",
-            (provider_key, int(est_tokens), int(actual_tokens), cooldown_sec),
+            "SELECT reconcile_provider_quota(%s::text, %s::int, %s::int, %s::numeric)",
+            (str(provider_key), int(est_tokens), int(actual_tokens), cd_val),
         )
 
 
@@ -147,6 +154,7 @@ async def record_provider_outcome(
             int(row[5]),
         )
 
+        # ONLY genuine 401/403 auth failures disable a provider permanently.
         if status_code in (401, 403):
             await conn.execute(
                 """
@@ -159,6 +167,10 @@ async def record_provider_outcome(
                 """,
                 (provider_key,),
             )
+            return
+
+        # Never trip or disable circuit on client request errors (400/422).
+        if status_code in (400, 422):
             return
 
         if ok:

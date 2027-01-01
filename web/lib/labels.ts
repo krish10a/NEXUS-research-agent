@@ -55,9 +55,45 @@ export function labelTrust(value: string | null | undefined): string {
   return TRUST_LABELS[value] ?? "Single Source";
 }
 
+export const SOURCE_TYPE_LABELS: Record<string, string> = {
+  ARXIV: "Paper",
+  ARXIV_CAT: "arXiv",
+  RSS: "Blog",
+  RSS_FEED: "Blog",
+  GITHUB: "Repo",
+  GITHUB_REPO: "GitHub",
+  YOUTUBE: "Video",
+  YT_CHANNEL: "YouTube",
+  OPENALEX: "Paper",
+  PDF: "Paper",
+  NEWS: "News",
+  WEB: "Web",
+  MANUAL: "Note",
+};
+
+export function labelSourceType(value: string | null | undefined): string {
+  if (!value) return "Web";
+  return SOURCE_TYPE_LABELS[value] ?? "Web";
+}
+
 export function labelVideo(value: string | null | undefined): string {
   if (!value) return "Article";
   return VIDEO_LABELS[value] ?? "Article";
+}
+
+export const MODEL_LABELS: Record<string, string> = {
+  "groq:qwen": "Groq · Qwen 3.8 (27B)",
+  "groq:guard": "Groq · Prompt Shield",
+  "nim:nemotron_ultra": "NVIDIA · Nemotron Ultra",
+  "nim:glm_flash": "NVIDIA · GLM 5.3 Flash",
+  "nim:inkling_small": "NVIDIA · Inkling 2 Small",
+  "gemini:flash": "Google · Gemini Flash",
+  "gemini:lite": "Google · Gemini Flash-Lite",
+  "local:ollama": "Local · Ollama",
+};
+
+export function labelModelName(key: string): string {
+  return MODEL_LABELS[key] ?? key;
 }
 
 export function labelStatus(value: string | null | undefined): string {

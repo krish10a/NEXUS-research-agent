@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Github, LogOut } from "lucide-react";
+import { Github } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { getApiBase, nexusFetch, type AuthMeResponse } from "@/lib/api";
@@ -24,18 +24,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     await qc.invalidateQueries();
   }
 
-  async function logout() {
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem("nexus_dev_key");
-    }
-    await nexusFetch("/api/v1/auth/logout", { method: "POST" }).catch(() => undefined);
-    await qc.invalidateQueries();
-  }
-
   if (meQuery.isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090d14] text-sm text-slate-400">
-        Verifying session...
+      <div className="flex min-h-[60vh] items-center justify-center text-sm text-slate-400">
+        Loading workspace...
       </div>
     );
   }
@@ -43,13 +35,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (meQuery.error || !meQuery.data?.authenticated) {
     const loginUrl = `${getApiBase()}/api/v1/auth/github/login`;
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090d14] p-6">
+      <div className="flex min-h-[60vh] items-center justify-center p-6">
         <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-[#0d131d] p-6 space-y-5">
           <div>
             <div className="text-xs font-semibold uppercase tracking-widest text-sky-400">
-              NEXUS v4.0
+              NEXUS
             </div>
-            <h1 className="mt-1 text-xl font-semibold text-white">Intelligence Studio</h1>
+            <h1 className="mt-1 text-xl font-semibold text-white">Research Assistant</h1>
             <p className="mt-1 text-xs text-slate-400">
               Restricted workspace. Owner login required.
             </p>
@@ -95,19 +87,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  return (
-    <div className="relative flex-1 flex flex-col min-w-0">
-      <div className="fixed bottom-4 left-4 z-30">
-        <button
-          type="button"
-          onClick={logout}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 text-xs text-slate-300 hover:border-rose-500/50 hover:text-rose-200"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign out {meQuery.data.login ? `(${meQuery.data.login})` : ""}
-        </button>
-      </div>
-      {children}
-    </div>
-  );
+  return <>{children}</>;
 }

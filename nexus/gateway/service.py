@@ -104,10 +104,17 @@ class InferenceGateway:
         self._singleflight_poll_sec = singleflight_poll_sec
         self._singleflight_timeout_sec = singleflight_timeout_sec
 
-    def _select_candidates(self, request: GatewayRequest) -> list[tuple[str, ProviderConfig]]:
-        route = self._models_cfg.routing.get(request.task_class, [])
+    def _select_candidates(
+        self,
+        request: GatewayRequest,
+        *,
+        preferred_provider: str | None = None,
+    ) -> list[tuple[str, ProviderConfig]]:
+        route = list(self._models_cfg.routing.get(request.task_class, []))
         if not route:
             route = list(self._models_cfg.providers.keys())
+        if preferred_provider and preferred_provider in self._models_cfg.providers:
+            route = [preferred_provider] + [k for k in route if k != preferred_provider]
 
         selected: list[tuple[str, ProviderConfig]] = []
         for key in route:
@@ -351,6 +358,7 @@ class InferenceGateway:
                     system_prompt=request.system_prompt,
                     response_schema=request.response_schema,
                     media_url=request.media_url,
+                    max_output_tokens=request.max_output_tokens,
                 )
             except AuthRevokedError as exc:
                 await reconcile_quota(self._pool, provider_key, request.est_tokens, 0)
@@ -415,10 +423,11 @@ class InferenceGateway:
         request: GatewayRequest,
         *,
         response_model: type[BaseModel] | None = None,
+        preferred_provider: str | None = None,
     ) -> GatewayResponse:
         """Execute the 9-step Central Inference Gateway pipeline."""
         # Step 1 & 5: Sensitivity + capability + cross-family candidate filtering.
-        candidates = self._select_candidates(request)
+        candidates = self._select_candidates(request, preferred_provider=preferred_provider)
         if not candidates:
             if request.sensitivity.upper() == "PRIVATE":
                 raise CircuitOpenError("No private-capable provider available; failing closed.")

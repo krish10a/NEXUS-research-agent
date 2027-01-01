@@ -42,8 +42,10 @@ class GeminiRestAdapter(ProviderAdapter):
         response_schema: dict[str, Any] | None = None,
         media_url: str | None = None,
         inline_png_bytes: bytes | None = None,
+        max_output_tokens: int | None = None,
         timeout_sec: float = 60.0,
     ) -> ProviderRawResponse:
+        _ = max_output_tokens
         api_key = os.getenv(self._api_key_env, "")
         url = f"{self._base_url}/models/{model_slug}:generateContent"
         params = {"key": api_key} if api_key else {}

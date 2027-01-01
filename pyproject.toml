@@ -18,6 +18,10 @@ dependencies = [
     "numpy>=2.1",
     "scipy>=1.14",
     "cryptography>=44.0",
+    "ddgs>=9.16",
+    "youtube-transcript-api>=1.2",
+    "yt-dlp>=2026.1",
+    "curl-cffi>=0.10",
 ]
 
 [project.optional-dependencies]

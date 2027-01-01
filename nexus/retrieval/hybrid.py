@@ -1,4 +1,4 @@
-"""Hybrid retrieval using SQL Reciprocal Rank Fusion (k=60) + optional local reranking."""
+"""Hybrid retrieval: SQL RRF (halfvec + FTS) with automatic pure-FTS/trigram fallback."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ Pool = AsyncConnectionPool[AsyncConnection[Any]]
 
 @dataclass(frozen=True)
 class HybridSearchHit:
-    """Single fused search result returned by hybrid_search."""
+    """Single fused search result enriched with source metadata."""
 
     chunk_id: UUID
     source_id: UUID
@@ -28,13 +28,89 @@ class HybridSearchHit:
     vec_rank: int | None
     fts_rank: int | None
     rerank_score: float | None = None
+    source_title: str = ""
+    source_url: str = ""
+    root_domain: str = ""
+    source_type: str = ""
+    published_at: str | None = None
+
+
+async def lexical_search(
+    pool: Pool,
+    tenant_id: UUID | str,
+    query_text: str,
+    *,
+    top_k: int = 10,
+) -> list[HybridSearchHit]:
+    """Pure Postgres FTS + pg_trgm title similarity + ILIKE search (safe without ONNX)."""
+    tid = UUID(str(tenant_id))
+    pattern = f"%{query_text.strip()}%"
+
+    async with tenant_transaction(pool, tid) as conn:
+        cur = await conn.execute(
+            """
+            SELECT
+                sc.id,
+                sc.source_id,
+                sc.text_content,
+                sc.section_path,
+                (
+                    COALESCE(ts_rank_cd(sc.tsv, websearch_to_tsquery('english', %s)), 0.0) * 2.0
+                    + COALESCE(similarity(s.title, %s), 0.0) * 3.0
+                    + CASE WHEN s.title ILIKE %s THEN 5.0 ELSE 0.0 END
+                    + CASE WHEN sc.text_content ILIKE %s THEN 1.0 ELSE 0.0 END
+                ) AS lex_score,
+                s.title,
+                s.canonical_url,
+                COALESCE(s.root_domain, ''),
+                s.source_kind,
+                s.published_at
+            FROM source_chunks sc
+            JOIN sources s ON s.id = sc.source_id
+            WHERE sc.tsv @@ websearch_to_tsquery('english', %s)
+               OR s.title ILIKE %s
+               OR sc.text_content ILIKE %s
+               OR similarity(s.title, %s) > 0.25
+            ORDER BY lex_score DESC, s.ingested_at DESC
+            LIMIT %s
+            """,
+            (
+                query_text,
+                query_text,
+                pattern,
+                pattern,
+                query_text,
+                pattern,
+                pattern,
+                query_text,
+                top_k,
+            ),
+        )
+        rows = await cur.fetchall()
+        return [
+            HybridSearchHit(
+                chunk_id=UUID(str(r[0])),
+                source_id=UUID(str(r[1])),
+                text_content=str(r[2]),
+                section_path=str(r[3] or ""),
+                rrf_score=float(r[4]),
+                vec_rank=None,
+                fts_rank=idx + 1,
+                source_title=str(r[5] or ""),
+                source_url=str(r[6] or ""),
+                root_domain=str(r[7] or ""),
+                source_type=str(r[8] or ""),
+                published_at=r[9].isoformat() if r[9] else None,
+            )
+            for idx, r in enumerate(rows)
+        ]
 
 
 async def hybrid_search(
     pool: Pool,
     tenant_id: UUID | str,
     query_text: str,
-    query_embedding: list[float],
+    query_embedding: list[float] | None,
     *,
     top_k: int = 10,
     candidate_limit: int = 40,
@@ -42,8 +118,12 @@ async def hybrid_search(
     rerank: bool = False,
     rerank_pool: int = 25,
     reranker: Reranker | None = None,
+    lexical_only: bool = False,
 ) -> list[HybridSearchHit]:
-    """Run SQL Reciprocal Rank Fusion over top-40 vector + top-40 FTS, optionally reranking."""
+    """Run SQL RRF over vector + FTS, or pure lexical FTS/trigram when lexical_only=True."""
+    if lexical_only or query_embedding is None:
+        return await lexical_search(pool, tenant_id, query_text, top_k=top_k)
+
     tid = UUID(str(tenant_id))
     vec_lit = format_pgvector(query_embedding)
     fetch_limit = max(top_k, rerank_pool) if rerank else top_k
@@ -81,9 +161,13 @@ async def hybrid_search(
                 FROM vec_hits v
                 FULL OUTER JOIN fts_hits f ON v.id = f.id
             )
-            SELECT id, source_id, text_content, section_path, rrf_score, vec_rank, fts_rank
-            FROM combined
-            ORDER BY rrf_score DESC
+            SELECT c.id, c.source_id, c.text_content, c.section_path,
+                   c.rrf_score, c.vec_rank, c.fts_rank,
+                   s.title, s.canonical_url, COALESCE(s.root_domain, ''),
+                   s.source_kind, s.published_at
+            FROM combined c
+            JOIN sources s ON s.id = c.source_id
+            ORDER BY c.rrf_score DESC
             LIMIT %s
             """,
             (
@@ -108,6 +192,11 @@ async def hybrid_search(
                 rrf_score=float(r[4]),
                 vec_rank=int(r[5]) if r[5] is not None else None,
                 fts_rank=int(r[6]) if r[6] is not None else None,
+                source_title=str(r[7] or ""),
+                source_url=str(r[8] or ""),
+                root_domain=str(r[9] or ""),
+                source_type=str(r[10] or ""),
+                published_at=r[11].isoformat() if r[11] else None,
             )
             for r in rows
         ]
@@ -125,6 +214,11 @@ async def hybrid_search(
                 vec_rank=h.vec_rank,
                 fts_rank=h.fts_rank,
                 rerank_score=float(sc),
+                source_title=h.source_title,
+                source_url=h.source_url,
+                root_domain=h.root_domain,
+                source_type=h.source_type,
+                published_at=h.published_at,
             )
             for h, sc in zip(hits, scores, strict=True)
         ]

@@ -110,3 +110,67 @@ export interface OpsHealthResponse {
   db_cap_mb: number;
   rejected_quote_rate: number;
 }
+
+export interface ChatSessionSummary {
+  id: string;
+  title: string;
+  channel: "web" | "telegram";
+  external_chat_id?: string | null;
+  pinned: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  message_count: number;
+  last_preview: string;
+}
+
+export interface ChatMessageDTO {
+  id: string;
+  role: "user" | "assistant";
+  content_md: string;
+  route_mode: string | null;
+  status: string;
+  monitor_events: Array<Record<string, unknown>>;
+  citations: Array<Record<string, unknown>>;
+  sources_used: Array<Record<string, unknown>>;
+  follow_ups: string[];
+  meta_json: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface ChatSessionDetail {
+  id: string;
+  title: string;
+  channel: "web" | "telegram";
+  pinned: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+  messages: ChatMessageDTO[];
+}
+
+export function listChats(): Promise<{ chats: ChatSessionSummary[] }> {
+  return nexusFetch<{ chats: ChatSessionSummary[] }>("/api/v1/chats");
+}
+
+export function createChat(title = "New Chat", channel: "web" | "telegram" = "web") {
+  return nexusFetch<ChatSessionSummary>("/api/v1/chats", {
+    method: "POST",
+    body: JSON.stringify({ title, channel }),
+  });
+}
+
+export function getChat(sessionId: string): Promise<ChatSessionDetail> {
+  return nexusFetch<ChatSessionDetail>(`/api/v1/chats/${sessionId}`);
+}
+
+export function patchChat(sessionId: string, body: { title?: string; pinned?: boolean }) {
+  return nexusFetch<ChatSessionSummary>(`/api/v1/chats/${sessionId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteChat(sessionId: string): Promise<{ deleted: boolean }> {
+  return nexusFetch<{ deleted: boolean }>(`/api/v1/chats/${sessionId}`, {
+    method: "DELETE",
+  });
+}

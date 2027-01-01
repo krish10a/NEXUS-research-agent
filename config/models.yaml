@@ -9,37 +9,6 @@ wfq_daily_floors:
   RETRY_CAP: 0.10
 
 providers:
-  "nim:kimi_pro":
-    family: "kimi"
-    base_url: "https://integrate.api.nvidia.com/v1"
-    model: "moonshotai/kimi-k3.1-pro"
-    model_env: "NIM_KIMI_SLUG"
-    api_key_env: "NVIDIA_NIM_API_KEY"
-    enabled: true
-    rpm_limit: 12
-    rpm_max_aimd: 24
-    rpm_burst: 3
-    tpm_limit: 100000
-    rpd_limit: 1000
-    media_sec_limit: 0
-    max_concurrency: 2
-    capabilities: [text, json_schema, reasoning]
-
-  "nim:minimax_flash":
-    family: "minimax"
-    base_url: "https://integrate.api.nvidia.com/v1"
-    model: "minimaxai/minimax-m3.1-flash"
-    api_key_env: "NVIDIA_NIM_API_KEY"
-    enabled: true
-    rpm_limit: 12
-    rpm_max_aimd: 24
-    rpm_burst: 3
-    tpm_limit: 100000
-    rpd_limit: 1000
-    media_sec_limit: 0
-    max_concurrency: 2
-    capabilities: [text, json_schema, reasoning]
-
   "nim:nemotron_ultra":
     family: "nemotron"
     base_url: "https://integrate.api.nvidia.com/v1"
@@ -85,21 +54,6 @@ providers:
     max_concurrency: 2
     capabilities: [text, json_schema]
 
-  "nim:step_preview":
-    family: "stepfun"
-    base_url: "https://integrate.api.nvidia.com/v1"
-    model: "stepfun-ai/step-5-preview"
-    api_key_env: "NVIDIA_NIM_API_KEY"
-    enabled: true
-    rpm_limit: 12
-    rpm_max_aimd: 24
-    rpm_burst: 2
-    tpm_limit: 100000
-    rpd_limit: 1000
-    media_sec_limit: 0
-    max_concurrency: 2
-    capabilities: [text, json_schema]
-
   "groq:qwen":
     family: "qwen"
     base_url: "https://api.groq.com/openai/v1"
@@ -111,36 +65,8 @@ providers:
     tpm_limit: 6500
     rpd_limit: 90
     media_sec_limit: 0
-    max_concurrency: 1
-    capabilities: [text, json_schema, reasoning]
-
-  "groq:gpt_oss_120b":
-    family: "gpt_oss"
-    base_url: "https://api.groq.com/openai/v1"
-    model: "openai/gpt-oss-120b"
-    api_key_env: "GROQ_API_KEY"
-    enabled: true
-    rpm_limit: 8
-    rpm_burst: 2
-    tpm_limit: 6500
-    rpd_limit: 90
-    media_sec_limit: 0
-    max_concurrency: 1
-    capabilities: [text, json_schema, reasoning]
-
-  "groq:gpt_oss_20b":
-    family: "gpt_oss"
-    base_url: "https://api.groq.com/openai/v1"
-    model: "openai/gpt-oss-20b"
-    api_key_env: "GROQ_API_KEY"
-    enabled: true
-    rpm_limit: 8
-    rpm_burst: 2
-    tpm_limit: 6500
-    rpd_limit: 90
-    media_sec_limit: 0
     max_concurrency: 2
-    capabilities: [text, json_schema]
+    capabilities: [text, json_schema, reasoning]
 
   "groq:guard":
     family: "llama_guard"

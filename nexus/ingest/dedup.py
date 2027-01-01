@@ -9,7 +9,10 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from uuid import UUID, uuid4
 
 _STRIP_PARAMS: frozenset[str] = frozenset({"fbclid", "gclid", "ref", "source", "mc_cid", "mc_eid"})
-_ARXIV_PDF_RE = re.compile(r"^/pdf/([0-9]{4}\.[0-9]{4,5}(?:v[0-9]+)?)(?:\.pdf)?$", re.IGNORECASE)
+_ARXIV_PDF_RE = re.compile(
+    r"^/(?:pdf|abs)/([0-9]{4}\.[0-9]{4,5})(?:v[0-9]+)?(?:\.pdf)?$",
+    re.IGNORECASE,
+)
 _ARXIV_ID_RE = re.compile(
     r"(?:arxiv\.org/(?:abs|pdf)/|arxiv:)([0-9]{4}\.[0-9]{4,5})",
     re.IGNORECASE,
@@ -113,6 +116,19 @@ def detect_coi(root_domain: str | None, origin_org: str | None, subject_text: st
     return False
 
 
+_ARXIV_BASE_RE = re.compile(r"([0-9]{4}\.[0-9]{4,5})(?:v[0-9]+)?", re.IGNORECASE)
+_GITHUB_RELEASE_RE = re.compile(r"github\.com/([^/]+/[^/]+)/releases/tag/([^/?#]+)", re.IGNORECASE)
+
+
+def _is_distinct_github_release(url_a: str, url_b: str) -> bool:
+    """Return True if both URLs are GitHub release tags for the same repo with DIFFERENT tags."""
+    ma = _GITHUB_RELEASE_RE.search(url_a)
+    mb = _GITHUB_RELEASE_RE.search(url_b)
+    if not (ma and mb):
+        return False
+    return ma.group(1).lower() == mb.group(1).lower() and ma.group(2).lower() != mb.group(2).lower()
+
+
 async def resolve_corroboration_cluster(
     cursor: Any,
     tenant_id: UUID | str,
@@ -126,6 +142,7 @@ async def resolve_corroboration_cluster(
 ) -> tuple[UUID, bool]:
     """Link near-duplicate or derivative sources to one shared corroboration_cluster_id.
 
+    Never collapses distinct GitHub release tags (e.g., 0.13.16 vs 0.14.0).
     Returns (cluster_id, is_canonical_rep).
     """
     tid = UUID(str(tenant_id))
@@ -148,11 +165,14 @@ async def resolve_corroboration_cluster(
     best_cluster: UUID | None = None
     best_existing_tier = 999
     for row in rows:
+        existing_url = str(row[5] or "")
+        if _is_distinct_github_release(canonical_url, existing_url):
+            continue
         existing_cluster = UUID(str(row[1])) if row[1] is not None else UUID(str(row[0]))
         existing_simhash = int(row[2]) if row[2] is not None else None
         existing_ids = set(row[3] or [])
         existing_tier = int(row[4]) if row[4] is not None else 3
-        existing_url_ids = set(extract_outbound_primary_ids(str(row[5] or "")))
+        existing_url_ids = set(extract_outbound_primary_ids(existing_url))
 
         shared_primary = bool(set(all_primary_ids) & (existing_ids | existing_url_ids))
         near_dup = (

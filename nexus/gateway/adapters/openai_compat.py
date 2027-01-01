@@ -16,6 +16,17 @@ from nexus.gateway.errors import (
     TransientProviderError,
 )
 
+_THINK_CLOSED_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_THINK_UNCLOSED_RE = re.compile(r"<think>.*?(?=\{)", re.DOTALL | re.IGNORECASE)
+
+
+def strip_think_tags(text: str) -> str:
+    """Strip closed <think>...</think> and unclosed <think>... before JSON output."""
+    cleaned = _THINK_CLOSED_RE.sub("", text)
+    if "<think>" in cleaned.lower():
+        cleaned = _THINK_UNCLOSED_RE.sub("", cleaned)
+    return cleaned.strip()
+
 
 def _parse_float_header(headers: httpx.Headers, name: str) -> float | None:
     raw = headers.get(name)
@@ -81,7 +92,8 @@ class OpenAICompatAdapter(ProviderAdapter):
         system_prompt: str | None = None,
         response_schema: dict[str, Any] | None = None,
         media_url: str | None = None,
-        timeout_sec: float = 60.0,
+        max_output_tokens: int | None = None,
+        timeout_sec: float = 90.0,
     ) -> ProviderRawResponse:
         base_url = self._base_urls[provider_key].rstrip("/")
         if provider_key == "local:ollama" and not base_url.endswith("/v1"):
@@ -105,6 +117,7 @@ class OpenAICompatAdapter(ProviderAdapter):
             "model": model_slug,
             "messages": messages,
             "temperature": 0.0,
+            "max_tokens": min(12000, max_output_tokens) if max_output_tokens else 4096,
         }
         if response_schema is not None:
             payload["response_format"] = {"type": "json_object"}
@@ -118,43 +131,84 @@ class OpenAICompatAdapter(ProviderAdapter):
             raise TransientProviderError(f"Timeout calling {provider_key}: {exc}") from exc
         except httpx.HTTPError as exc:
             raise TransientProviderError(f"HTTP error calling {provider_key}: {exc}") from exc
-        finally:
-            if owns_client:
-                await client.aclose()
 
         latency_ms = int((time.monotonic() - start) * 1000)
         hint = parse_quota_headers(resp.headers)
 
         if resp.status_code in (401, 403):
+            if owns_client:
+                await client.aclose()
             raise AuthRevokedError(
                 f"Auth revoked for {provider_key}: HTTP {resp.status_code}",
                 status_code=resp.status_code,
             )
         if resp.status_code == 429:
+            if owns_client:
+                await client.aclose()
             raise RateLimitError(
                 retry_after_sec=hint.retry_after_sec or 5.0,
                 message=f"Rate limited by {provider_key}",
             )
-        if resp.status_code >= 500:
-            raise TransientProviderError(
-                f"Server error from {provider_key}: HTTP {resp.status_code}",
-                status_code=resp.status_code,
-            )
         if resp.status_code >= 400:
+            if owns_client:
+                await client.aclose()
             raise TransientProviderError(
-                f"Unexpected error from {provider_key}: HTTP {resp.status_code}",
+                f"Error from {provider_key}: HTTP {resp.status_code}",
                 status_code=resp.status_code,
             )
 
         data = resp.json()
         choices = data.get("choices") or []
         content = ""
+        finish_reason: str | None = None
         if choices and isinstance(choices[0], dict):
             msg = choices[0].get("message") or {}
-            content = str(msg.get("content") or "")
+            content = strip_think_tags(str(msg.get("content") or ""))
+            fr = choices[0].get("finish_reason")
+            finish_reason = str(fr) if fr else None
         usage = data.get("usage") or {}
         prompt_tokens = int(usage.get("prompt_tokens") or max(1, len(prompt) // 4))
         completion_tokens = int(usage.get("completion_tokens") or max(1, len(content) // 4))
+
+        # Auto-continue once if prose hit token limit mid-sentence.
+        if finish_reason == "length" and response_schema is None and content:
+            try:
+                cont_msgs = [
+                    *messages,
+                    {"role": "assistant", "content": content},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Continue cleanly from where you stopped and finish the report "
+                            "completely (including <<<FOLLOW_UPS>>> JSON if requested)."
+                        ),
+                    },
+                ]
+                cont_payload = {
+                    **payload,
+                    "messages": cont_msgs,
+                    "max_tokens": min(6000, max_output_tokens or 4096),
+                }
+                cont_resp = await client.post(
+                    url, json=cont_payload, headers=headers, timeout=timeout_sec
+                )
+                if cont_resp.status_code == 200:
+                    c_data = cont_resp.json()
+                    c_choices = c_data.get("choices") or []
+                    if c_choices and isinstance(c_choices[0], dict):
+                        c_msg = c_choices[0].get("message") or {}
+                        tail = strip_think_tags(str(c_msg.get("content") or ""))
+                        if tail:
+                            content = f"{content}\n{tail}".strip()
+                        c_fr = c_choices[0].get("finish_reason")
+                        finish_reason = str(c_fr) if c_fr else finish_reason
+                    c_usage = c_data.get("usage") or {}
+                    prompt_tokens += int(c_usage.get("prompt_tokens") or 0)
+                    completion_tokens += int(c_usage.get("completion_tokens") or 0)
+            except Exception:
+                pass
+        if owns_client:
+            await client.aclose()
 
         return ProviderRawResponse(
             provider_key=provider_key,
@@ -164,5 +218,6 @@ class OpenAICompatAdapter(ProviderAdapter):
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             latency_ms=latency_ms,
+            finish_reason=finish_reason,
             quota_hint=hint,
         )

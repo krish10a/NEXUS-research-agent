@@ -11,9 +11,10 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from dotenv import load_dotenv
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from nexus.api.auth import (
@@ -29,7 +30,9 @@ from nexus.api.auth import (
     resolve_optional_auth,
     verify_signed_token,
 )
-from nexus.config import load_settings
+from nexus.api.chat_store import PersistentChatStore
+from nexus.api.telegram import handle_telegram_update
+from nexus.config import load_models_config, load_settings
 from nexus.control_plane.dag import TaskSpec, cancel_run, create_run, enqueue_dag
 from nexus.db.session import create_async_pool, tenant_transaction
 from nexus.evidence.memory import (
@@ -38,6 +41,10 @@ from nexus.evidence.memory import (
     query_graph_neighbors,
 )
 from nexus.experiments.runner import run_and_persist_experiment
+from nexus.gateway.adapters.base import ProviderAdapter
+from nexus.gateway.adapters.gemini import GeminiRestAdapter
+from nexus.gateway.adapters.openai_compat import OpenAICompatAdapter
+from nexus.gateway.service import InferenceGateway
 from nexus.intelligence.forecasting import (
     create_forecast,
     get_calibration_summary,
@@ -45,9 +52,13 @@ from nexus.intelligence.forecasting import (
 )
 from nexus.intelligence.trends import compute_weekly_trends, detect_research_gaps
 from nexus.ops.compact import run_compaction
+from nexus.research.monitor import ExecutionMonitor
+from nexus.research.swarm import OrchestratorAgent
 from nexus.retrieval.embedder import get_default_embedder
 from nexus.retrieval.hybrid import hybrid_search
 from nexus.schemas.core import ForecastProposal
+
+load_dotenv()
 
 
 class FastQueryBody(BaseModel):
@@ -101,6 +112,37 @@ class CompactBody(BaseModel):
     aggressive: bool = False
 
 
+class CreateChatBody(BaseModel):
+    title: str = "New Chat"
+    channel: str = "web"
+
+
+class ChatPatchBody(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
+    pinned: bool | None = None
+
+
+class ChatMessageBody(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    mode: str = "auto"
+
+
+def _build_api_gateway(pool: Any) -> InferenceGateway | None:
+    cfg = load_models_config()
+    base_urls = {k: p.base_url for k, p in cfg.providers.items()}
+    api_key_envs = {k: p.api_key_env for k, p in cfg.providers.items()}
+    oai = OpenAICompatAdapter(base_urls=base_urls, api_key_envs=api_key_envs)
+    gem = GeminiRestAdapter()
+    adapters: dict[str, ProviderAdapter] = {}
+    for key, pcfg in cfg.providers.items():
+        if not pcfg.enabled:
+            continue
+        if pcfg.api_key_env and not os.getenv(pcfg.api_key_env, "").strip():
+            continue
+        adapters[key] = gem if pcfg.family == "gemini" else oai
+    return InferenceGateway(pool, cfg, adapters) if adapters else None
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not hasattr(app.state, "pool") or app.state.pool is None:
@@ -121,6 +163,7 @@ def create_app(pool: Any | None = None) -> FastAPI:
     app = FastAPI(title="NEXUS v4.0 API", version="0.4.0", lifespan=_lifespan)
     app.state.pool = pool
     app.state.owns_pool = False
+    app.state.chat_store = PersistentChatStore()
 
     origins_raw = os.getenv("NEXUS_CORS_ORIGINS", "http://localhost:3000")
     allow_origins = [o.strip() for o in origins_raw.split(",") if o.strip()]
@@ -150,6 +193,227 @@ def create_app(pool: Any | None = None) -> FastAPI:
     def _pool() -> Any:
         return app.state.pool
 
+    def _chats() -> PersistentChatStore:
+        return app.state.chat_store
+
+    # --- Persistent Postgres-Backed Chats & SSE Stream (RLS-scoped) ---
+    @app.get("/api/v1/chats")
+    async def list_chats(auth: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+        return {"chats": await _chats().list_sessions(_pool(), auth.tenant_id)}
+
+    @app.post("/api/v1/chats", status_code=status.HTTP_201_CREATED)
+    async def create_chat(
+        body: CreateChatBody,
+        auth: AuthContext = Depends(require_auth),
+    ) -> dict[str, Any]:
+        return await _chats().create_session(
+            _pool(), auth.tenant_id, title=body.title, channel=body.channel
+        )
+
+    @app.get("/api/v1/chats/{session_id}")
+    async def get_chat(
+        session_id: str,
+        auth: AuthContext = Depends(require_auth),
+    ) -> dict[str, Any]:
+        sess = await _chats().get_session_with_messages(_pool(), auth.tenant_id, session_id)
+        if sess is None:
+            raise HTTPException(status_code=404, detail="Chat session not found.")
+        return sess
+
+    @app.patch("/api/v1/chats/{session_id}")
+    async def patch_chat(
+        session_id: str,
+        body: ChatPatchBody,
+        auth: AuthContext = Depends(require_auth),
+    ) -> dict[str, Any]:
+        updated = await _chats().update_session(
+            _pool(),
+            auth.tenant_id,
+            session_id,
+            title=body.title,
+            pinned=body.pinned,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Chat session not found.")
+        return updated
+
+    @app.delete("/api/v1/chats/{session_id}")
+    async def delete_chat(
+        session_id: str,
+        auth: AuthContext = Depends(require_auth),
+    ) -> dict[str, Any]:
+        return {"deleted": await _chats().delete_session(_pool(), auth.tenant_id, session_id)}
+
+    @app.post("/api/v1/chats/{session_id}/messages/stream")
+    async def stream_chat_message(
+        session_id: str,
+        body: ChatMessageBody,
+        auth: AuthContext = Depends(require_auth),
+    ) -> StreamingResponse:
+        store = _chats()
+        sess = await store.get_session_with_messages(_pool(), auth.tenant_id, session_id)
+        if sess is None:
+            created = await store.create_session(
+                _pool(),
+                auth.tenant_id,
+                title=body.message.strip()[:56],
+                session_id=session_id,
+            )
+            sess_id = created["id"]
+            sess_title = created["title"]
+            history: list[dict[str, str]] = []
+        else:
+            sess_id = sess["id"]
+            sess_title = sess["title"]
+            if sess_title == "New Chat":
+                new_title = body.message.strip()[:56]
+                await store.update_session(_pool(), auth.tenant_id, sess_id, title=new_title)
+                sess_title = new_title
+            history = [
+                {"role": m["role"], "content": m["content_md"]}
+                for m in sess["messages"][-4:]
+            ]
+
+        await store.append_message(
+            _pool(),
+            auth.tenant_id,
+            sess_id,
+            role="user",
+            content_md=body.message,
+            route_mode=body.mode,
+        )
+        ev_index = await store.hydrate_evidence_index(_pool(), auth.tenant_id, sess_id)
+
+        monitor = ExecutionMonitor()
+        sub_q = monitor.subscribe()
+        gw = _build_api_gateway(_pool())
+        agent = OrchestratorAgent(_pool(), gw, auth.tenant_id)
+
+        async def _sse_gen():
+            import asyncio
+
+            run_task = asyncio.create_task(
+                agent.run(
+                    body.message,
+                    ev_index,
+                    mode=body.mode,
+                    history=history,
+                    monitor=monitor,
+                )
+            )
+            try:
+                while True:
+                    evt = await sub_q.get()
+                    if evt is None:
+                        break
+                    if evt.event_type == "done":
+                        continue  # emit enriched done after DB persistence
+                    yield f"event: {evt.event_type}\ndata: {json.dumps(evt.to_dict())}\n\n"
+                outcome = await run_task
+                cit_dicts = [
+                    {
+                        "index": c.index,
+                        "title": c.title,
+                        "url": c.url,
+                        "domain": c.domain,
+                        "source_kind": c.source_kind,
+                        "quote": c.quote,
+                        "trust_label": c.trust_label,
+                        "coi_flag": c.coi_flag,
+                        "read_mode": c.read_mode,
+                    }
+                    for c in outcome.citations
+                ]
+                await store.save_evidence_chunks(_pool(), auth.tenant_id, sess_id, ev_index)
+                meta_payload = {
+                    "platform_counts": outcome.platform_counts,
+                    "agent_reach_hits": outcome.agent_reach_hits,
+                    "agent_reach_channels_used": outcome.agent_reach_channels_used,
+                    "chunks_indexed": outcome.chunks_indexed,
+                    "elapsed_ms": monitor.elapsed_ms(),
+                }
+                msg_id = await store.append_message(
+                    _pool(),
+                    auth.tenant_id,
+                    sess_id,
+                    role="assistant",
+                    content_md=outcome.answer_markdown,
+                    route_mode=outcome.route,
+                    status="done",
+                    monitor_events=outcome.timeline,
+                    citations=cit_dicts,
+                    sources_used=cit_dicts,
+                    follow_ups=outcome.follow_ups,
+                    meta_json=meta_payload,
+                )
+                done_evt = {
+                    "event_type": "done",
+                    "stage": "done",
+                    "agent": "Monitor",
+                    "status": "done",
+                    "label": "Complete",
+                    "elapsed_ms": monitor.elapsed_ms(),
+                    "meta": {
+                        "session_id": sess_id,
+                        "session_title": sess_title,
+                        "message_id": msg_id,
+                    },
+                }
+                yield f"event: done\ndata: {json.dumps(done_evt)}\n\n"
+            except Exception as exc:
+                err_evt = {
+                    "event_type": "error",
+                    "stage": "error",
+                    "agent": "Monitor",
+                    "status": "failed",
+                    "label": "Research stopped",
+                    "detail": f"{type(exc).__name__}",
+                    "elapsed_ms": monitor.elapsed_ms(),
+                }
+                yield f"event: error\ndata: {json.dumps(err_evt)}\n\n"
+                done_evt = {
+                    "event_type": "done",
+                    "stage": "done",
+                    "agent": "Monitor",
+                    "status": "done",
+                    "label": "Done",
+                    "elapsed_ms": monitor.elapsed_ms(),
+                    "meta": {"session_id": sess_id, "session_title": sess_title},
+                }
+                yield f"event: done\ndata: {json.dumps(done_evt)}\n\n"
+            finally:
+                monitor.unsubscribe(sub_q)
+
+        return StreamingResponse(
+            _sse_gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    # --- Telegram Webhook (ready for future cloud deploy) ---
+    @app.post("/api/v1/telegram/webhook")
+    async def telegram_webhook(
+        request: Request,
+        secret: str | None = Header(default=None, alias="X-Telegram-Bot-Api-Secret-Token"),
+    ) -> dict[str, Any]:
+        expected = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+        if expected and secret != expected:
+            raise HTTPException(status_code=403, detail="Invalid Telegram webhook secret.")
+        update = await request.json()
+        tenant_id = UUID(
+            os.getenv("NEXUS_DEFAULT_TENANT_ID", "00000000-0000-0000-0000-000000000001")
+        )
+        return await handle_telegram_update(
+            update,
+            pool=_pool(),
+            gateway=_build_api_gateway(_pool()),
+            tenant_id=tenant_id,
+            chat_store=_chats(),
+        )
+
     # --- Health ---
     @app.get("/api/v1/health")
     async def health() -> dict[str, Any]:
@@ -160,11 +424,17 @@ def create_app(pool: Any | None = None) -> FastAPI:
     # --- GitHub OAuth (strict allow-list: krish10a) ---
     @app.get("/api/v1/auth/me")
     async def auth_me(
+        request: Request,
         x_nexus_key: str | None = Header(default=None, alias="X-NEXUS-KEY"),
         authorization: str | None = Header(default=None, alias="Authorization"),
         nexus_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     ) -> dict[str, Any]:
-        ctx = resolve_optional_auth(x_nexus_key, authorization, nexus_session)
+        ctx = resolve_optional_auth(
+            x_nexus_key,
+            authorization,
+            nexus_session,
+            host=request.headers.get("host"),
+        )
         return {
             "authenticated": ctx is not None,
             "login": ctx.login if ctx else None,
@@ -304,14 +574,16 @@ def create_app(pool: Any | None = None) -> FastAPI:
         auth: AuthContext = Depends(require_auth),
     ) -> dict[str, Any]:
         embedder = get_default_embedder()
-        q_vec = embedder.embed([body.query])[0]
+        use_lexical = type(embedder).__name__ == "HashEmbedder"
+        q_vec = None if use_lexical else embedder.embed([body.query])[0]
         hits = await hybrid_search(
             _pool(),
             auth.tenant_id,
             body.query,
             q_vec,
             top_k=body.top_k,
-            rerank=body.rerank,
+            rerank=(body.rerank and not use_lexical),
+            lexical_only=use_lexical,
         )
         source_ids = list({h.source_id for h in hits})
         claims: list[dict[str, Any]] = []
@@ -376,6 +648,11 @@ def create_app(pool: Any | None = None) -> FastAPI:
                     "section_path": h.section_path,
                     "rrf_score": h.rrf_score,
                     "rerank_score": h.rerank_score,
+                    "source_title": h.source_title,
+                    "source_url": h.source_url,
+                    "root_domain": h.root_domain,
+                    "source_type": h.source_type,
+                    "published_at": h.published_at,
                 }
                 for h in hits
             ],
@@ -848,10 +1125,28 @@ def create_app(pool: Any | None = None) -> FastAPI:
             )
             return {"updated": (cur.rowcount or 0) > 0}
 
+    @app.delete("/api/v1/watchlists/{watchlist_id}")
+    async def delete_watchlist(
+        watchlist_id: UUID,
+        auth: AuthContext = Depends(require_auth),
+    ) -> dict[str, Any]:
+        async with tenant_transaction(_pool(), auth.tenant_id) as conn:
+            cur = await conn.execute(
+                "DELETE FROM watchlists WHERE id = %s",
+                (watchlist_id,),
+            )
+            return {"deleted": (cur.rowcount or 0) > 0}
+
     # --- Ops Cockpit ---
     @app.get("/api/v1/ops/health")
     async def ops_health(auth: AuthContext = Depends(require_auth)) -> dict[str, Any]:
         async with tenant_transaction(_pool(), auth.tenant_id) as conn:
+            cfg = load_models_config()
+            active_keys = [
+                k for k, p in cfg.providers.items() if p.enabled and k != "local:ollama"
+            ]
+            if os.getenv("OLLAMA_BASE_URL", "").strip() and "local:ollama" in cfg.providers:
+                active_keys.append("local:ollama")
             pcur = await conn.execute(
                 """
                 SELECT provider_key, model_family, rpm_limit, rpm_tokens_avail,
@@ -859,8 +1154,10 @@ def create_app(pool: Any | None = None) -> FastAPI:
                        media_sec_limit, media_sec_used, inflight_count, max_concurrency,
                        circuit_state, is_disabled, cooldown_until
                 FROM provider_buckets
+                WHERE provider_key = ANY(%s::text[])
                 ORDER BY provider_key ASC
-                """
+                """,
+                (active_keys,),
             )
             providers = [
                 {
@@ -882,6 +1179,9 @@ def create_app(pool: Any | None = None) -> FastAPI:
                 }
                 for p in await pcur.fetchall()
             ]
+            ready_count = sum(
+                1 for p in providers if p["circuit_state"] == "CLOSED" and not p["is_disabled"]
+            )
 
             qcur = await conn.execute(
                 "SELECT status, COUNT(*) FROM dag_tasks GROUP BY status"
@@ -922,6 +1222,8 @@ def create_app(pool: Any | None = None) -> FastAPI:
 
         return {
             "providers": providers,
+            "ready_count": ready_count,
+            "total_configured": len(providers),
             "queue_by_status": queue_by_status,
             "dead_letter_tasks": dead_letters,
             "db_size_mb": db_mb,

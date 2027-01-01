@@ -29,6 +29,7 @@ class ProviderRawResponse:
     completion_tokens: int
     latency_ms: int
     media_sec: int = 0
+    finish_reason: str | None = None
     quota_hint: HeaderQuotaHint = field(default_factory=HeaderQuotaHint)
 
 
@@ -46,6 +47,7 @@ class ProviderAdapter(ABC):
         system_prompt: str | None = None,
         response_schema: dict[str, Any] | None = None,
         media_url: str | None = None,
+        max_output_tokens: int | None = None,
         timeout_sec: float = 60.0,
     ) -> ProviderRawResponse:
         """Execute a single inference call against the backing provider."""

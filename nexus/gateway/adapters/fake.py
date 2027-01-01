@@ -98,8 +98,10 @@ class FakeProviderAdapter(ProviderAdapter):
         system_prompt: str | None = None,
         response_schema: dict[str, Any] | None = None,
         media_url: str | None = None,
+        max_output_tokens: int | None = None,
         timeout_sec: float = 60.0,
     ) -> ProviderRawResponse:
+        _ = max_output_tokens
         start = time.monotonic()
         async with self._lock:
             self.total_calls += 1
