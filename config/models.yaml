@@ -58,7 +58,7 @@ providers:
   "nim:glm_flash":
     family: "glm"
     base_url: "https://integrate.api.nvidia.com/v1"
-    model: "z-ai/glm-5-3-flash"
+    model: "z-ai/glm-5.3-flash"
     api_key_env: "NVIDIA_NIM_API_KEY"
     enabled: true
     rpm_limit: 12
@@ -201,34 +201,34 @@ providers:
 
 routing:
   plan:
-    - "nim:kimi_pro"
-    - "nim:minimax_flash"
     - "nim:nemotron_ultra"
-    - "gemini:flash"
-    - "groq:gpt_oss_120b"
-  synthesize:
-    - "nim:kimi_pro"
-    - "nim:minimax_flash"
-    - "nim:nemotron_ultra"
-    - "gemini:flash"
-    - "groq:gpt_oss_120b"
-  batch_extract:
-    - "nim:glm_flash"
+    - "groq:qwen"
     - "nim:inkling_small"
-    - "nim:step_preview"
-    - "groq:gpt_oss_20b"
+    - "nim:glm_flash"
+    - "gemini:flash"
+  synthesize:
+    - "nim:nemotron_ultra"
+    - "groq:qwen"
+    - "nim:inkling_small"
+    - "nim:glm_flash"
+    - "gemini:flash"
+  batch_extract:
+    - "groq:qwen"
+    - "nim:inkling_small"
+    - "nim:glm_flash"
+    - "nim:nemotron_ultra"
     - "gemini:lite"
   triage:
-    - "nim:glm_flash"
+    - "groq:qwen"
     - "nim:inkling_small"
-    - "nim:step_preview"
-    - "groq:gpt_oss_20b"
+    - "nim:glm_flash"
+    - "nim:nemotron_ultra"
     - "gemini:lite"
   adversarial_audit:
     - "groq:qwen"
-    - "groq:gpt_oss_120b"
+    - "nim:nemotron_ultra"
+    - "nim:inkling_small"
     - "gemini:lite"
-    - "nim:kimi_pro"
   prompt_guard:
     - "groq:guard"
   youtube_multimodal:
