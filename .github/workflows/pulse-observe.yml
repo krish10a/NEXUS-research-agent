@@ -28,7 +28,7 @@ jobs:
         with:
           path: ~/.cache/fastembed
           key: fastembed-onnx-${{ runner.os }}
-      - run: uv sync --all-extras --extra ml
+      - run: uv sync --all-extras
       - name: Probe live provider models
         run: uv run python scripts/probe_models.py || true
       - name: Run observe and generate briefing
