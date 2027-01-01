@@ -1,0 +1,56 @@
+# NEXUS v4.0 high-signal Daily AI & Tech Briefing watchlists seed
+arxiv_categories:
+  - code: "cs.AI"
+    label: "Artificial Intelligence"
+    cadence_hours: 12
+  - code: "cs.LG"
+    label: "Machine Learning"
+    cadence_hours: 12
+  - code: "cs.CL"
+    label: "Computation and Language"
+    cadence_hours: 12
+
+rss_feeds:
+  - name: "OpenAI Blog"
+    url: "https://openai.com/news/rss.xml"
+    cadence_hours: 12
+  - name: "Hugging Face Blog"
+    url: "https://huggingface.co/blog/feed.xml"
+    cadence_hours: 12
+  - name: "Google DeepMind Blog"
+    url: "https://deepmind.google/blog/rss.xml"
+    cadence_hours: 12
+  - name: "Simon Willison's Weblog"
+    url: "https://simonwillison.net/atom/everything/"
+    cadence_hours: 12
+  - name: "Hacker News Frontpage AI/Tech"
+    url: "https://hnrss.org/frontpage?points=150"
+    cadence_hours: 6
+
+github_repos:
+  - repo: "ollama/ollama"
+    track: ["releases", "velocity"]
+    cadence_hours: 24
+  - repo: "vllm-project/vllm"
+    track: ["releases", "velocity"]
+    cadence_hours: 24
+  - repo: "huggingface/transformers"
+    track: ["releases", "velocity"]
+    cadence_hours: 24
+  - repo: "pydantic/pydantic-ai"
+    track: ["releases", "velocity"]
+    cadence_hours: 24
+  - repo: "vercel/ai"
+    track: ["releases", "velocity"]
+    cadence_hours: 24
+
+youtube_channels:
+  - channel_id: "UCbfYPyITQ-7l4upoX8nvctg"
+    label: "Two Minute Papers"
+    cadence_hours: 24
+  - channel_id: "UCXUPKJO5MZQN11PqgIvyuvQ"
+    label: "Andrej Karpathy"
+    cadence_hours: 24
+  - channel_id: "UCsBjURrPoezykLs9EqgamOA"
+    label: "Fireship"
+    cadence_hours: 24

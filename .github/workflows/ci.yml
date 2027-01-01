@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: nexus_admin
+          POSTGRES_PASSWORD: nexus_dev_pass
+          POSTGRES_DB: nexus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nexus_admin -d nexus"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL_ADMIN: postgresql://nexus_admin:nexus_dev_pass@localhost:5432/nexus
+      DATABASE_URL_DIRECT: postgresql://nexus_admin:nexus_dev_pass@localhost:5432/nexus
+      DATABASE_URL_POOLED: postgresql://nexus_app:nexus_app_pass@localhost:5432/nexus
+      FAKE_PROVIDER: "1"
+      NEXUS_TEST_EMBEDDER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: psql "$DATABASE_URL_ADMIN" -f scripts/init_db_roles.sql
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run alembic upgrade head
+      - run: uv run pytest -q
+      - run: uv run python evals/golden/run_evals.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build

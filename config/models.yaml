@@ -1,0 +1,186 @@
+# NEXUS v4.0 mutable provider & model registry (zero hardcoded model slugs in Python)
+version: "4.0"
+
+wfq_daily_floors:
+  P0_INTERACTIVE: 0.98
+  P1_SCHEDULED_BRIEF: 0.85
+  P2_OBSERVE_ENRICH: 0.70
+  P3_ANTICIPATE_BG: 0.55
+  RETRY_CAP: 0.10
+
+providers:
+  "nim:primary":
+    family: "deepseek"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    model: "deepseek-ai/deepseek-v4.1-flash"
+    model_env: "NIM_MODEL_SLUG"
+    api_key_env: "NVIDIA_NIM_API_KEY"
+    enabled: true
+    rpm_limit: 12
+    rpm_max_aimd: 24
+    rpm_burst: 3
+    tpm_limit: 100000
+    rpd_limit: 1000
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities:
+      - text
+      - json_schema
+      - reasoning
+
+  "nim:reasoning":
+    family: "nemotron"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    model: "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    model_env: "NIM_REASONING_SLUG"
+    api_key_env: "NVIDIA_NIM_API_KEY"
+    enabled: true
+    rpm_limit: 12
+    rpm_max_aimd: 24
+    rpm_burst: 2
+    tpm_limit: 100000
+    rpd_limit: 1000
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities:
+      - text
+      - json_schema
+      - reasoning
+      - vision_image
+
+  "groq:fast":
+    family: "gpt_oss"
+    base_url: "https://api.groq.com/openai/v1"
+    model: "openai/gpt-oss-20b"
+    model_env: "GROQ_FAST_SLUG"
+    api_key_env: "GROQ_API_KEY"
+    enabled: true
+    rpm_limit: 8
+    rpm_burst: 2
+    tpm_limit: 6500
+    rpd_limit: 90
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities:
+      - text
+      - json_schema
+
+  "groq:reasoning":
+    family: "qwen"
+    base_url: "https://api.groq.com/openai/v1"
+    model: "qwen/qwen3.8-27b"
+    model_env: "GROQ_REASONING_SLUG"
+    fallback_model: "openai/gpt-oss-120b"
+    api_key_env: "GROQ_API_KEY"
+    enabled: true
+    rpm_limit: 8
+    rpm_burst: 2
+    tpm_limit: 6500
+    rpd_limit: 90
+    media_sec_limit: 0
+    max_concurrency: 1
+    capabilities:
+      - text
+      - json_schema
+      - reasoning
+
+  "groq:guard":
+    family: "llama_guard"
+    base_url: "https://api.groq.com/openai/v1"
+    model: "meta-llama/llama-prompt-guard-2-86m"
+    api_key_env: "GROQ_API_KEY"
+    enabled: true
+    rpm_limit: 8
+    rpm_burst: 2
+    tpm_limit: 12000
+    rpd_limit: 90
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities:
+      - prompt_guard
+
+  "gemini:flash":
+    family: "gemini"
+    base_url: "https://generativelanguage.googleapis.com/v1beta"
+    model: "gemini-3.8-flash"
+    model_env: "GEMINI_MODEL_SLUG"
+    api_key_env: "GEMINI_API_KEY"
+    enabled: true
+    rpm_limit: 4
+    rpm_burst: 1
+    tpm_limit: 200000
+    rpd_limit: 200
+    media_sec_limit: 25200
+    max_concurrency: 1
+    capabilities:
+      - text
+      - json_schema
+      - youtube_url
+      - vision_image
+      - long_context
+
+  "gemini:lite":
+    family: "gemini"
+    base_url: "https://generativelanguage.googleapis.com/v1beta"
+    model: "gemini-3.5-flash-lite"
+    api_key_env: "GEMINI_API_KEY"
+    enabled: true
+    rpm_limit: 10
+    rpm_burst: 2
+    tpm_limit: 200000
+    rpd_limit: 400
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities:
+      - text
+      - json_schema
+
+  "local:ollama":
+    family: "local_q4"
+    base_url: "http://localhost:11434"
+    model: "qwen2.5:7b-instruct-q4_K_M"
+    api_key_env: null
+    enabled: false
+    rpm_limit: 60
+    rpm_burst: 2
+    tpm_limit: 100000
+    rpd_limit: 0
+    media_sec_limit: 0
+    max_concurrency: 1
+    capabilities:
+      - text
+      - json_schema
+      - private
+
+routing:
+  triage:
+    - "gemini:lite"
+    - "groq:fast"
+    - "nim:primary"
+  batch_extract:
+    - "nim:primary"
+    - "groq:fast"
+    - "gemini:flash"
+    - "gemini:lite"
+  adversarial_audit:
+    - "groq:reasoning"
+    - "nim:reasoning"
+    - "gemini:flash"
+    - "nim:primary"
+  plan:
+    - "nim:reasoning"
+    - "nim:primary"
+    - "gemini:flash"
+  synthesize:
+    - "nim:primary"
+    - "nim:reasoning"
+    - "gemini:flash"
+  youtube_multimodal:
+    - "gemini:flash"
+  pdf_vision:
+    - "gemini:flash"
+    - "nim:reasoning"
+  prompt_guard:
+    - "groq:guard"
+  private_only:
+    - "local:ollama"

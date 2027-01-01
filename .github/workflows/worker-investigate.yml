@@ -1,0 +1,28 @@
+name: Worker Investigate
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "UUID of the research_run to drain"
+        required: true
+        type: string
+
+concurrency:
+  group: nexus-investigate-${{ inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  investigate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      DATABASE_URL_POOLED: ${{ secrets.DATABASE_URL_POOLED }}
+      NVIDIA_NIM_API_KEY: ${{ secrets.NVIDIA_NIM_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --all-extras
+      - run: uv run python scripts/local_worker.py --profile investigate --slice-sec 900 --concurrency 3
