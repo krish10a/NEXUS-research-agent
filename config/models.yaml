@@ -9,11 +9,11 @@ wfq_daily_floors:
   RETRY_CAP: 0.10
 
 providers:
-  "nim:primary":
-    family: "deepseek"
+  "nim:kimi_pro":
+    family: "kimi"
     base_url: "https://integrate.api.nvidia.com/v1"
-    model: "deepseek-ai/deepseek-v4.1-flash"
-    model_env: "NIM_MODEL_SLUG"
+    model: "moonshotai/kimi-k3.1-pro"
+    model_env: "NIM_KIMI_SLUG"
     api_key_env: "NVIDIA_NIM_API_KEY"
     enabled: true
     rpm_limit: 12
@@ -23,16 +23,27 @@ providers:
     rpd_limit: 1000
     media_sec_limit: 0
     max_concurrency: 2
-    capabilities:
-      - text
-      - json_schema
-      - reasoning
+    capabilities: [text, json_schema, reasoning]
 
-  "nim:reasoning":
+  "nim:minimax_flash":
+    family: "minimax"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    model: "minimaxai/minimax-m3.1-flash"
+    api_key_env: "NVIDIA_NIM_API_KEY"
+    enabled: true
+    rpm_limit: 12
+    rpm_max_aimd: 24
+    rpm_burst: 3
+    tpm_limit: 100000
+    rpd_limit: 1000
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities: [text, json_schema, reasoning]
+
+  "nim:nemotron_ultra":
     family: "nemotron"
     base_url: "https://integrate.api.nvidia.com/v1"
-    model: "nvidia/nemotron-3.5-super-vl-120b-a12b"
-    model_env: "NIM_REASONING_SLUG"
+    model: "nvidia/nemotron-3-ultra-550b-a55b"
     api_key_env: "NVIDIA_NIM_API_KEY"
     enabled: true
     rpm_limit: 12
@@ -42,35 +53,57 @@ providers:
     rpd_limit: 1000
     media_sec_limit: 0
     max_concurrency: 2
-    capabilities:
-      - text
-      - json_schema
-      - reasoning
-      - vision_image
+    capabilities: [text, json_schema, reasoning]
 
-  "groq:fast":
-    family: "gpt_oss"
-    base_url: "https://api.groq.com/openai/v1"
-    model: "openai/gpt-oss-20b"
-    model_env: "GROQ_FAST_SLUG"
-    api_key_env: "GROQ_API_KEY"
+  "nim:glm_flash":
+    family: "glm"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    model: "z-ai/glm-5-3-flash"
+    api_key_env: "NVIDIA_NIM_API_KEY"
     enabled: true
-    rpm_limit: 8
-    rpm_burst: 2
-    tpm_limit: 6500
-    rpd_limit: 90
+    rpm_limit: 12
+    rpm_max_aimd: 24
+    rpm_burst: 3
+    tpm_limit: 100000
+    rpd_limit: 1000
     media_sec_limit: 0
     max_concurrency: 2
-    capabilities:
-      - text
-      - json_schema
+    capabilities: [text, json_schema, vision_image]
 
-  "groq:reasoning":
+  "nim:inkling_small":
+    family: "inkling"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    model: "thinkingmachines/inkling-2-small"
+    api_key_env: "NVIDIA_NIM_API_KEY"
+    enabled: true
+    rpm_limit: 12
+    rpm_max_aimd: 24
+    rpm_burst: 3
+    tpm_limit: 100000
+    rpd_limit: 1000
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities: [text, json_schema]
+
+  "nim:step_preview":
+    family: "stepfun"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    model: "stepfun-ai/step-5-preview"
+    api_key_env: "NVIDIA_NIM_API_KEY"
+    enabled: true
+    rpm_limit: 12
+    rpm_max_aimd: 24
+    rpm_burst: 2
+    tpm_limit: 100000
+    rpd_limit: 1000
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities: [text, json_schema]
+
+  "groq:qwen":
     family: "qwen"
     base_url: "https://api.groq.com/openai/v1"
     model: "qwen/qwen3.8-27b"
-    model_env: "GROQ_REASONING_SLUG"
-    fallback_model: "openai/gpt-oss-120b"
     api_key_env: "GROQ_API_KEY"
     enabled: true
     rpm_limit: 8
@@ -79,10 +112,35 @@ providers:
     rpd_limit: 90
     media_sec_limit: 0
     max_concurrency: 1
-    capabilities:
-      - text
-      - json_schema
-      - reasoning
+    capabilities: [text, json_schema, reasoning]
+
+  "groq:gpt_oss_120b":
+    family: "gpt_oss"
+    base_url: "https://api.groq.com/openai/v1"
+    model: "openai/gpt-oss-120b"
+    api_key_env: "GROQ_API_KEY"
+    enabled: true
+    rpm_limit: 8
+    rpm_burst: 2
+    tpm_limit: 6500
+    rpd_limit: 90
+    media_sec_limit: 0
+    max_concurrency: 1
+    capabilities: [text, json_schema, reasoning]
+
+  "groq:gpt_oss_20b":
+    family: "gpt_oss"
+    base_url: "https://api.groq.com/openai/v1"
+    model: "openai/gpt-oss-20b"
+    api_key_env: "GROQ_API_KEY"
+    enabled: true
+    rpm_limit: 8
+    rpm_burst: 2
+    tpm_limit: 6500
+    rpd_limit: 90
+    media_sec_limit: 0
+    max_concurrency: 2
+    capabilities: [text, json_schema]
 
   "groq:guard":
     family: "llama_guard"
@@ -96,8 +154,7 @@ providers:
     rpd_limit: 90
     media_sec_limit: 0
     max_concurrency: 2
-    capabilities:
-      - prompt_guard
+    capabilities: [prompt_guard]
 
   "gemini:flash":
     family: "gemini"
@@ -109,15 +166,10 @@ providers:
     rpm_limit: 4
     rpm_burst: 1
     tpm_limit: 200000
-    rpd_limit: 200
+    rpd_limit: 18
     media_sec_limit: 25200
     max_concurrency: 1
-    capabilities:
-      - text
-      - json_schema
-      - youtube_url
-      - vision_image
-      - long_context
+    capabilities: [text, json_schema, youtube_url, vision_image, long_context]
 
   "gemini:lite":
     family: "gemini"
@@ -125,15 +177,13 @@ providers:
     model: "gemini-3.5-flash-lite"
     api_key_env: "GEMINI_API_KEY"
     enabled: true
-    rpm_limit: 10
+    rpm_limit: 12
     rpm_burst: 2
     tpm_limit: 200000
-    rpd_limit: 400
+    rpd_limit: 450
     media_sec_limit: 0
     max_concurrency: 2
-    capabilities:
-      - text
-      - json_schema
+    capabilities: [text, json_schema, vision_image]
 
   "local:ollama":
     family: "local_q4"
@@ -147,40 +197,46 @@ providers:
     rpd_limit: 0
     media_sec_limit: 0
     max_concurrency: 1
-    capabilities:
-      - text
-      - json_schema
-      - private
+    capabilities: [text, json_schema, private]
 
 routing:
-  triage:
-    - "gemini:lite"
-    - "groq:fast"
-    - "nim:primary"
-  batch_extract:
-    - "nim:primary"
-    - "groq:fast"
+  plan:
+    - "nim:kimi_pro"
+    - "nim:minimax_flash"
+    - "nim:nemotron_ultra"
     - "gemini:flash"
+    - "groq:gpt_oss_120b"
+  synthesize:
+    - "nim:kimi_pro"
+    - "nim:minimax_flash"
+    - "nim:nemotron_ultra"
+    - "gemini:flash"
+    - "groq:gpt_oss_120b"
+  batch_extract:
+    - "nim:glm_flash"
+    - "nim:inkling_small"
+    - "nim:step_preview"
+    - "groq:gpt_oss_20b"
+    - "gemini:lite"
+  triage:
+    - "nim:glm_flash"
+    - "nim:inkling_small"
+    - "nim:step_preview"
+    - "groq:gpt_oss_20b"
     - "gemini:lite"
   adversarial_audit:
-    - "groq:reasoning"
-    - "nim:reasoning"
-    - "gemini:flash"
-    - "nim:primary"
-  plan:
-    - "nim:reasoning"
-    - "nim:primary"
-    - "gemini:flash"
-  synthesize:
-    - "nim:primary"
-    - "nim:reasoning"
-    - "gemini:flash"
-  youtube_multimodal:
-    - "gemini:flash"
-  pdf_vision:
-    - "gemini:flash"
-    - "nim:reasoning"
+    - "groq:qwen"
+    - "groq:gpt_oss_120b"
+    - "gemini:lite"
+    - "nim:kimi_pro"
   prompt_guard:
     - "groq:guard"
+  youtube_multimodal:
+    - "gemini:flash"
+    - "gemini:lite"
+  pdf_vision:
+    - "gemini:flash"
+    - "gemini:lite"
+    - "nim:glm_flash"
   private_only:
     - "local:ollama"

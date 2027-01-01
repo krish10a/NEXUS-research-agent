@@ -73,11 +73,11 @@ async def test_chaos_20_task_dag_crashes_rate_limits_and_outage() -> None:
             )
 
         fake = FakeProviderAdapter(default_response='{"ok": true}')
-        # Inject burst 429s and 500s on primary provider.
+        # Inject burst 429s and 500s on primary extraction provider.
         for _ in range(3):
-            fake.queue_rate_limit(retry_after_sec=0.1, provider_key="nim:primary")
+            fake.queue_rate_limit(retry_after_sec=0.1, provider_key="nim:glm_flash")
         for _ in range(2):
-            fake.queue_server_error(500, provider_key="nim:primary")
+            fake.queue_server_error(500, provider_key="nim:glm_flash")
 
         gw = InferenceGateway(pool, cfg, {k: fake for k in cfg.providers})
 

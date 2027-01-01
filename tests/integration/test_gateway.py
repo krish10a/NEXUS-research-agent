@@ -143,16 +143,16 @@ async def test_gateway_privacy_gate_and_cross_family_audit() -> None:
             # batch_extract route does not include local:ollama; must fail closed.
             await gw.invoke(priv_req)
 
-        # Cross-family audit excludes deepseek -> skips nim:primary, routes to groq:fast.
+        # Cross-family audit excludes glm -> skips nim:glm_flash, routes to another family.
         audit_req = GatewayRequest(
             tenant_id=tid,
             task_class="triage",
-            exclude_model_family="deepseek",
+            exclude_model_family="glm",
             prompt="Audit this claim across families",
             est_tokens=100,
         )
         resp = await gw.invoke(audit_req)
-        assert resp.model_family != "deepseek"
+        assert resp.model_family != "glm"
 
         # Private-only task class routes to local:ollama (even when enabled in test).
         async with admin_pool.connection() as conn, conn.transaction():
@@ -201,16 +201,16 @@ async def test_gateway_deterministic_repair_and_budgeted_retry() -> None:
 async def test_gateway_401_disables_auth_and_budget_exhaustion() -> None:
     tid, pool, admin_pool, _, fake, gw = await _setup_env()
     try:
-        fake.queue_auth_error(401, provider_key="gemini:lite")
+        fake.queue_auth_error(401, provider_key="nim:glm_flash")
         resp = await gw.invoke(
             GatewayRequest(tenant_id=tid, task_class="triage", prompt="auth-test", est_tokens=100)
         )
-        assert resp.provider_key == "groq:fast"
+        assert resp.provider_key == "nim:inkling_small"
 
         async with admin_pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT circuit_state, is_disabled FROM provider_buckets "
-                "WHERE provider_key = 'gemini:lite'"
+                "WHERE provider_key = 'nim:glm_flash'"
             )
             row = await cur.fetchone()
             assert row[0] == "DISABLED_AUTH"

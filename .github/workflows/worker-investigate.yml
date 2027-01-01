@@ -1,4 +1,4 @@
-name: Worker Investigate
+name: Deep Research Worker
 
 on:
   workflow_dispatch:

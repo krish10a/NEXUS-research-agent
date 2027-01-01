@@ -579,7 +579,7 @@ def create_app(pool: Any | None = None) -> FastAPI:
 
     # --- Briefings ---
     @app.get("/api/v1/briefings/latest")
-    async def briefings_latest(auth: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+    async def briefings_latest(auth: AuthContext = Depends(require_auth)) -> JSONResponse:
         async with tenant_transaction(_pool(), auth.tenant_id) as conn:
             bcur = await conn.execute(
                 """
@@ -632,19 +632,22 @@ def create_app(pool: Any | None = None) -> FastAPI:
                 for r in await qcur.fetchall()
             ]
 
-        return {
-            "briefing": (
-                {
-                    "run_id": str(brow[0]) if brow[0] else None,
-                    "content": dict(brow[1] or {}),
-                    "created_at": brow[2].isoformat() if brow[2] else None,
-                }
-                if brow is not None
-                else None
-            ),
-            "disputed_claims": disputed,
-            "open_questions": questions,
-        }
+        return JSONResponse(
+            content={
+                "briefing": (
+                    {
+                        "run_id": str(brow[0]) if brow[0] else None,
+                        "content": dict(brow[1] or {}),
+                        "created_at": brow[2].isoformat() if brow[2] else None,
+                    }
+                    if brow is not None
+                    else None
+                ),
+                "disputed_claims": disputed,
+                "open_questions": questions,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     # --- Claims & Diff ---
     @app.get("/api/v1/claims")

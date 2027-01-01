@@ -20,84 +20,78 @@ interface BriefingResponse {
   open_questions: Array<{
     id: string;
     question_text: string;
-    status: string;
   }>;
 }
 
-export default function DailyBriefingPage() {
-  const { data, isLoading, error } = useQuery({
+export default function TodayPage() {
+  const { data, isLoading } = useQuery({
     queryKey: ["briefings", "latest"],
     queryFn: () => nexusFetch<BriefingResponse>("/api/v1/briefings/latest"),
   });
 
+  const updatedLabel = data?.briefing?.created_at
+    ? new Date(data.briefing.created_at).toLocaleString()
+    : null;
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Daily Briefing</h1>
-          <p className="text-sm text-slate-400">
-            Grounded digest verified through the NEXUS Truth Firewall.
-          </p>
+          <h1 className="text-2xl font-semibold text-white">Today</h1>
+          <p className="text-sm text-slate-400">Daily AI &amp; tech brief.</p>
         </div>
         <Link
           href="/investigate"
           className="inline-flex items-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-slate-950 hover:bg-sky-400"
         >
-          Launch Investigation
+          Ask a Question
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
 
       {isLoading && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-6 text-sm text-slate-400">
-          Loading latest briefing...
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
-          API unreachable or unauthenticated. Set <code>NEXT_PUBLIC_NEXUS_API_KEY</code> and start
-          FastAPI on <code>http://localhost:8000</code>.
+          Loading today&apos;s brief...
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/50 p-5">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">
-            Latest Report
-          </h2>
+        <section className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/50 p-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-200">Latest Brief</h2>
+            {updatedLabel && (
+              <span className="text-xs text-slate-500">Updated {updatedLabel}</span>
+            )}
+          </div>
           {data?.briefing?.content?.report_markdown ? (
             <pre className="whitespace-pre-wrap font-sans text-sm text-slate-200 leading-relaxed">
               {data.briefing.content.report_markdown}
             </pre>
           ) : (
             <p className="text-sm text-slate-400">
-              No completed briefing yet. Run an Observe or Investigate workflow to populate.
+              No brief yet. Your next automatic update will bring in fresh AI &amp; tech news.
             </p>
           )}
         </section>
 
-        <div className="space-y-6">
+        <div className="space-y-4">
           <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-300 mb-3">
               <AlertTriangle className="h-4 w-4" />
-              Disputed Claims
+              Conflicting Reports
             </h2>
-            <div className="space-y-3">
+            <div className="space-y-2">
               {data?.disputed_claims?.length ? (
                 data.disputed_claims.map((c) => (
                   <div
                     key={c.id}
                     className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-slate-200"
                   >
-                    <div>{c.statement}</div>
-                    <div className="mt-1 text-amber-300">
-                      {c.contradiction_count} contradiction(s)
-                    </div>
+                    {c.statement}
                   </div>
                 ))
               ) : (
-                <p className="text-xs text-slate-500">No newly disputed claims.</p>
+                <p className="text-xs text-slate-500">Nothing conflicting right now.</p>
               )}
             </div>
           </section>
@@ -118,7 +112,7 @@ export default function DailyBriefingPage() {
                   </div>
                 ))
               ) : (
-                <p className="text-xs text-slate-500">No open questions logged.</p>
+                <p className="text-xs text-slate-500">No open questions right now.</p>
               )}
             </div>
           </section>

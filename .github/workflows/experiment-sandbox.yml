@@ -1,4 +1,4 @@
-name: Experiment Sandbox
+name: Safe Benchmark Runner
 
 on:
   workflow_dispatch:
